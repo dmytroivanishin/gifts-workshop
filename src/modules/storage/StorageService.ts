@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { generateMediaName, generateStorageSuffix } from "@/utils/mediaName";
 import { logger } from "@/modules/logger";
 import { createConcurrencyLimit } from "@/utils/concurrencyLimit";
+import { createDeadline } from "@/utils/deadline";
 import { ValidationError } from "@/common/errors/validation";
 import { ClientAbortedError } from "@/common/errors/clientAborted";
 import { LocalFolderStorage } from "@/modules/storage/localFolderStorage";
@@ -130,20 +131,24 @@ export class StorageService {
     });
     const orientation = finalWidth >= finalHeight ? 'Landscape' : 'Portrait';
 
-    // Write both files to the media folder. Each write has its own time limit, and stops early if the client leaves.
+    // Write both files to the media folder. They share one time limit, and stop early if the client leaves.
     if (signal?.aborted) throw new ClientAbortedError("storing");
-    const writeSignal = AbortSignal.any([AbortSignal.timeout(WRITE_TIMEOUT_MS), ...(signal ? [signal] : [])]);
-    await mediaStorage().ensureReady();
-    await mediaStorage().put(uniqueOriginalName, originalBuffer, { signal: writeSignal });
-
+    const deadline = createDeadline(WRITE_TIMEOUT_MS, signal);
     try {
-      if (signal?.aborted) throw new ClientAbortedError("storing");
-      await mediaStorage().put(uniqueThumbnailName, thumbnailBuffer, { signal: writeSignal });
-    } catch (error) {
-      // Without this the preview stays on disk with no row pointing at it. Covers a client that left
-      // between the two writes, and a write that failed for any other reason.
-      await this.removeKeys([uniqueOriginalName]);
-      throw error;
+      await mediaStorage().ensureReady();
+      await mediaStorage().put(uniqueOriginalName, originalBuffer, { signal: deadline.signal });
+
+      try {
+        if (signal?.aborted) throw new ClientAbortedError("storing");
+        await mediaStorage().put(uniqueThumbnailName, thumbnailBuffer, { signal: deadline.signal });
+      } catch (error) {
+        // Without this the preview stays on disk with no row pointing at it. Covers a client that left
+        // between the two writes, and a write that failed for any other reason.
+        await this.removeKeys([uniqueOriginalName]);
+        throw error;
+      }
+    } finally {
+      deadline.clear();
     }
 
     return {

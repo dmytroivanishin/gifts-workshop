@@ -20,7 +20,7 @@ export interface MediaStorage {
   ensureReady(): Promise<void>;
   // Writes the bytes under the key atomically: a reader sees the whole file or no file, never a part.
   // When `signal` aborts first, the write stops, nothing is left under the key and the call throws
-  // StorageTimeoutError. A caller that wants a time limit passes AbortSignal.timeout(ms).
+  // StorageTimeoutError. A caller that wants a time limit uses createDeadline (utils/deadline.ts) and clears it.
   put(key: string, data: Buffer, options?: { signal?: AbortSignal }): Promise<void>;
   remove(keys: string[]): Promise<RemoveResult>;
   // Yields stored objects one at a time, so memory does not grow with the number of files. Temporary
