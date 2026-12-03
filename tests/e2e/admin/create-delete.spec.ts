@@ -75,7 +75,7 @@ test.describe("admin: create and delete through the left form panel", () => {
 
     await page.getByPlaceholder("#HEX").fill(hex);
     const posted = page.waitForResponse((r) => isPost(r, "colors"));
-    await page.getByRole("button", { name: "add_color", exact: true }).click();
+    await page.locator("button[type=submit]", { hasText: "add_color" }).click();
     const id = await created(await posted, "colors");
 
     const row = page.locator("div.p-4.h-full", { hasText: hex });
@@ -97,7 +97,7 @@ test.describe("admin: create and delete through the left form panel", () => {
     await page.getByPlaceholder("placeholder_collection_title").fill(title);
     await page.getByPlaceholder("placeholder_collection_desc").fill(`${title} description`);
     const posted = page.waitForResponse((r) => isPost(r, "collections"));
-    await page.getByRole("button", { name: "add_collection", exact: true }).click();
+    await page.locator("button[type=submit]", { hasText: "add_collection" }).click();
     const id = await created(await posted, "collections");
 
     const row = page.locator("div.p-4.h-full", { hasText: title });
@@ -127,7 +127,7 @@ test.describe("admin: create and delete through the left form panel", () => {
 
       await page.getByPlaceholder("placeholder_category_title").fill(title);
       await page.getByPlaceholder("placeholder_category_desc").fill(`${title} description`);
-      const submit = page.getByRole("button", { name: "add_category", exact: true });
+      const submit = page.locator("button[type=submit]", { hasText: "add_category" });
       await expect(submit).toBeEnabled();
       const posted = page.waitForResponse((r) => isPost(r, "categories"));
       await submit.click();

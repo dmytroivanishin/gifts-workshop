@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { adminContext } from "../../api/helpers/auth";
 import { createTag, createColor, createCollection } from "../../api/helpers/fixtures";
 import { loginAsAdmin } from "../helpers/auth";
+import { openNewPostEditor } from "../helpers/postEditor";
 
 const FILE_KEY = "e2e-virtual-lists";
 
@@ -25,10 +26,11 @@ test.describe("virtualized lists: Combobox server search/scroll, admin pages, ca
     const marker = crypto.randomUUID().slice(0, 8);
     const alpha = await createTag(admin, { name: { en: `VList SearchAlpha ${marker}` } });
     const beta = await createTag(admin, { name: { en: `VList SearchBeta ${marker}` } });
+    let postId: string | undefined;
 
     try {
       await loginAsAdmin(page);
-      await page.goto("/admin/posts/new");
+      postId = await openNewPostEditor(page, admin);
 
       let searchRequestCount = 0;
       page.on("request", (req) => {
@@ -58,6 +60,7 @@ test.describe("virtualized lists: Combobox server search/scroll, admin pages, ca
       await expect(page.getByRole("button", { name: `VList SearchAlpha ${marker}`, exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: `VList SearchBeta ${marker}`, exact: true })).toHaveCount(0);
     } finally {
+      if (postId) await admin.delete(`/api/v1/posts/${postId}`);
       await alpha.cleanup();
       await beta.cleanup();
     }
@@ -70,9 +73,11 @@ test.describe("virtualized lists: Combobox server search/scroll, admin pages, ca
       created.push(await createTag(admin, { name: { en: `VList Scroll ${marker} ${i}` } }));
     }
 
+    let postId: string | undefined;
+
     try {
       await loginAsAdmin(page);
-      await page.goto("/admin/posts/new");
+      postId = await openNewPostEditor(page, admin);
 
       await page.getByText("placeholder_select_tags").click();
       const list = page.getByTestId("virtual-scroll-list");
@@ -91,6 +96,7 @@ test.describe("virtualized lists: Combobox server search/scroll, admin pages, ca
         expect(Math.round(height / estimateSize)).toBeGreaterThan(initialCount);
       }).toPass({ timeout: 3000 });
     } finally {
+      if (postId) await admin.delete(`/api/v1/posts/${postId}`);
       for (const tag of created) await tag.cleanup();
     }
   });

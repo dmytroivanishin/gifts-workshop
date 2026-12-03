@@ -73,7 +73,7 @@ test.describe("admin is Russian-only (no language switcher); public locale switc
         (res) => res.url().includes("/api/v1/categories") && res.request().method() === "POST"
       );
       // add_category is t("add_category")'s raw-key fallback, the form's own submit button.
-      await page.getByRole("button", { name: "add_category" }).click();
+      await page.locator("button[type=submit]", { hasText: "add_category" }).click();
       const createResponse = await createResponsePromise;
       expect(createResponse.ok()).toBe(true);
 

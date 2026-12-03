@@ -171,7 +171,7 @@ test.describe("admin: error toasts and conflict handling", () => {
       await page.getByLabel("title").fill("E2E Err Stale Parent Child");
       await pickComboboxOption(page, "parent_category", "E2E Err Stale Parent");
 
-      const submitButton = page.getByRole("button", { name: "add_category" });
+      const submitButton = page.locator("button[type=submit]", { hasText: "add_category" });
       await expect(submitButton).toBeEnabled();
       await submitButton.click();
 

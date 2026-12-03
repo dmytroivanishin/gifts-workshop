@@ -2,6 +2,8 @@ import { test, expect, APIRequestContext } from "@playwright/test";
 import { adminContext } from "../../api/helpers/auth";
 import { createColor } from "../../api/helpers/fixtures";
 import { loginAsAdmin } from "../helpers/auth";
+import { openNewPostEditor } from "../helpers/postEditor";
+import { comboboxTrigger } from "../helpers/combobox";
 
 const FILE_KEY = "e2e-inline-create";
 
@@ -17,16 +19,17 @@ test.describe("admin categories: on-the-fly tag and color creation", () => {
   });
 
   test("typing a brand-new tag name in the Combobox creates and selects it", async ({ page }) => {
-    // Driven from the post editor (/admin/posts/new). categories/page.tsx has its own
+    // Driven from the post editor. categories/page.tsx has its own
     // handleCreateTag too (covered by the categories-page test below, now that CP-39 is fixed).
     const newTagName = `E2E Inline Tag ${Date.now()}`;
     let createdTagId: string | undefined;
+    let postId: string | undefined;
 
     try {
       await loginAsAdmin(page);
-      await page.goto("/admin/posts/new");
+      postId = await openNewPostEditor(page, admin);
 
-      const tagsTrigger = page.locator("div.min-h-11").first();
+      const tagsTrigger = comboboxTrigger(page, "tags");
       await page.getByText("placeholder_select_tags").click();
       await page.getByPlaceholder("placeholder_search_or_type_tag").fill(newTagName);
       // Not a `?limit=200` listing search afterward: getPaginationParams caps `limit` at
@@ -61,6 +64,7 @@ test.describe("admin categories: on-the-fly tag and color creation", () => {
       const checkRes = await admin.get(`/api/v1/tags/${createdTagId}`);
       expect(checkRes.ok()).toBe(true);
     } finally {
+      if (postId) await admin.delete(`/api/v1/posts/${postId}`).catch(() => {});
       if (createdTagId) await admin.delete(`/api/v1/tags/${createdTagId}`).catch(() => {});
     }
   });
