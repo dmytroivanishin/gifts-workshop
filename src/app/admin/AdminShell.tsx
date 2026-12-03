@@ -89,6 +89,7 @@ export default function AdminShell({
           <div className="flex items-center space-x-3">
             <button
               onClick={handleLogout}
+              data-leaves-page
               className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-destructive hover:bg-destructive/5 transition-colors cursor-pointer"
               title={t("sign_out")}
             >
@@ -103,6 +104,7 @@ export default function AdminShell({
             <span className="text-sm font-medium text-foreground">{t("admin")}</span>
             <button
               onClick={handleLogout}
+              data-leaves-page
               className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-destructive hover:bg-destructive/5 transition-colors cursor-pointer"
               title={t("sign_out")}
             >

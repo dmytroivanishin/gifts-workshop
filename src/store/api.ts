@@ -130,6 +130,15 @@ export const api = createApi({
       }),
       invalidatesTags: (result, error, { id }) => ["Post", { type: "Post", id }, "Tag"],
     }),
+    // The same request as updatePost, kept apart for its own toast: "draft saved" on the way out of the editor.
+    saveDraftOnLeave: builder.mutation<{ data: PopulatedPost }, { id: string } & any>({
+      query: ({ id, ...body }) => ({
+        url: `/posts/${id}`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: (result, error, { id }) => ["Post", { type: "Post", id }, "Tag"],
+    }),
     deletePost: builder.mutation<{ success: boolean }, string>({
       query: (id) => ({
         url: `/posts/${id}`,
@@ -509,6 +518,7 @@ export const api = createApi({
    useGetPostByIdQuery,
    useCreatePlaceholderPostMutation,
    useUpdatePostMutation,
+  useSaveDraftOnLeaveMutation,
    useDeletePostMutation,
    useGetCategoriesQuery,
    useGetCategoryByIdQuery,

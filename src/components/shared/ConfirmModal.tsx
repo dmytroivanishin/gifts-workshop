@@ -14,6 +14,10 @@ interface ConfirmModalProps {
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  // What the cancel button does when it is more than closing (for example "leave without saving").
+  onCancel?: () => void;
+  // "primary" for a confirm that keeps work rather than removes it.
+  tone?: "danger" | "primary";
 }
 
 export default function ConfirmModal({
@@ -25,6 +29,8 @@ export default function ConfirmModal({
   onConfirm,
   onClose,
   isLoading = false,
+  onCancel,
+  tone = "danger",
 }: ConfirmModalProps) {
   if (!isOpen) return null;
 
@@ -43,6 +49,7 @@ export default function ConfirmModal({
           <button
             type="button"
             onClick={onClose}
+            data-test-id="confirm-modal-close"
             className="p-1 rounded-full border border-border hover:bg-muted text-subtle-foreground transition-colors"
           >
             <X size={16} />
@@ -58,7 +65,7 @@ export default function ConfirmModal({
         <div className="border-t pt-3 flex gap-2.5 justify-end mt-auto">
           <button
             type="button"
-            onClick={onClose}
+            onClick={onCancel ?? onClose}
             disabled={isLoading}
             data-test-id="confirm-modal-cancel"
             className={cn(BUTTON_M_SIZE, "rounded-lg border border-border text-subtle-foreground hover:text-foreground hover:bg-muted font-medium transition-colors disabled:opacity-50 cursor-pointer")}
@@ -70,7 +77,11 @@ export default function ConfirmModal({
             onClick={onConfirm}
             disabled={isLoading}
             data-test-id="confirm-modal-confirm"
-            className={cn(BUTTON_M_SIZE, "flex items-center gap-1.5 rounded-lg bg-[#B87070] hover:bg-[#8F4A4A] text-white font-medium transition-all disabled:opacity-50 cursor-pointer")}
+            className={cn(
+              BUTTON_M_SIZE,
+              "flex items-center gap-1.5 rounded-lg font-medium transition-all disabled:opacity-50 cursor-pointer",
+              tone === "danger" ? "bg-[#B87070] hover:bg-[#8F4A4A] text-white" : "bg-primary hover:opacity-95 text-primary-foreground"
+            )}
           >
             {isLoading && <Loader2 size={14} className="animate-spin" />}
             {confirmText}

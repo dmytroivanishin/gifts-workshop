@@ -89,3 +89,17 @@ export function buildTagOptions(
       return { value: tag.id, label: isSuggested(tag) ? `${title} (★)` : title };
     });
 }
+
+const isBlank = (value: unknown): boolean => value === undefined || value === "";
+
+// Whether two states of the form hold the same data, which is what "unsaved changes" means in the editor.
+// A missing key, undefined and "" are equal: typing into an empty field and erasing it is not a change.
+export function sameFormValues(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (isBlank(left) || isBlank(right)) return isBlank(left) && isBlank(right);
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const keys = new Set([...Object.keys(leftRecord), ...Object.keys(rightRecord)]);
+  return [...keys].every((key) => sameFormValues(leftRecord[key], rightRecord[key]));
+}

@@ -9,13 +9,15 @@ import {
   buildTagOptions,
   coverFor,
   savedMediaIds,
+  sameFormValues,
 } from "./postEditorMapping";
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Save, Loader2, Archive as ArchiveIcon, Send, Calendar as CalendarIcon, ClipboardPaste, X } from "lucide-react";
 import Link from "next/link";
 import {
   useUpdatePostMutation,
+  useSaveDraftOnLeaveMutation,
   useGetPostByIdQuery,
   useGetCategoriesQuery,
   useCreateTagMutation,
@@ -23,6 +25,8 @@ import {
   useGetCollectionsQuery,
 } from "@/store/api";
 import { useTagsList } from "@/hooks/useTagsList";
+import { usePageLeaveGuard } from "@/hooks/usePageLeaveGuard";
+import ConfirmModal from "@/components/shared/ConfirmModal";
 import ImageCropModal from "@/components/shared/ImageCropModal";
 import MediaPickerModal from "@/components/shared/MediaPickerModal";
 import { useMediaClipboard } from "@/hooks/useMediaClipboard";
@@ -79,6 +83,7 @@ export default function PostFormPage({ params }: PostFormPageProps) {
 
   // Mutations & Queries
   const [updatePost, { isLoading: isUpdating }] = useUpdatePostMutation();
+  const [saveDraftOnLeave] = useSaveDraftOnLeaveMutation();
   const { data: postResponse, isLoading: isPostLoading } = useGetPostByIdQuery(id, {
     skip: isNewRoute,
   });
@@ -283,17 +288,16 @@ export default function PostFormPage({ params }: PostFormPageProps) {
     setActiveCropMediaId(null);
   };
 
-  const onSubmit = async (values: z.infer<typeof postSchema>) => {
+  // Saves the form; `save` differs only in the toast it brings. False when the server refused.
+  const savePost = async (values: z.infer<typeof postSchema>, save: typeof updatePost = updatePost): Promise<boolean> => {
     try {
-      await updatePost({ id, ...buildPostBody(values, postResponse?.data) }).unwrap();
+      await save({ id, ...buildPostBody(values, postResponse?.data) }).unwrap();
 
       // Publishing a post still named by the template is allowed, but the author is told about it.
       if (values.status === "Published" && isPlaceholderTitle(values.title?.ru)) {
         dispatch(addNotification({ type: "warning", messageKey: "publish_placeholder_warning" }));
       }
-
-      // A draft and a publish both return to the list.
-      router.push("/admin/posts");
+      return true;
     } catch (error: unknown) {
       const apiError = error as ApiMutationError;
       if (apiError?.data?.error?.details) {
@@ -302,16 +306,79 @@ export default function PostFormPage({ params }: PostFormPageProps) {
         });
       }
       console.error("Failed to save post", error);
+      return false;
     }
   };
 
+  // Leaving with unsaved changes. A draft or archived post is saved without asking; a published one is
+  // changed only on the author's word, so it asks. `leaveTo` holds the way out while the dialog is open.
+  const storedStatus = postResponse?.data?.status;
+  const isPublished = storedStatus === "Published";
+  const [leaveTo, setLeaveTo] = useState<(() => void) | null>(null);
+  const [isSavingToLeave, setIsSavingToLeave] = useState(false);
+  const isSavingToLeaveRef = useRef(false);
+
+  // Saves under the post's own status (a refused publish click leaves "Published" in the form), then leaves.
+  const saveAndLeave = async (proceed: () => void, onFail: () => void): Promise<void> => {
+    if (!storedStatus || isSavingToLeaveRef.current) return;
+    isSavingToLeaveRef.current = true;
+    setIsSavingToLeave(true);
+    let saved = false;
+    form.setValue("status", storedStatus);
+    await form.handleSubmit(async (values) => {
+      saved = await savePost(values, storedStatus === "Draft" ? saveDraftOnLeave : updatePost);
+    })();
+    isSavingToLeaveRef.current = false;
+    setIsSavingToLeave(false);
+    if (saved) proceed();
+    else onFail();
+  };
+
+  // Compared here rather than read from formState.isDirty, which stayed true on an untouched post: the
+  // gallery and cover are written into the form by the effects above, around the moment it is reset.
+  const hasUnsavedChanges = !sameFormValues(form.watch(), form.formState.defaultValues);
+  const leaveGuard = usePageLeaveGuard(hasUnsavedChanges, (proceed) => {
+    const ask = () => setLeaveTo(() => proceed);
+    if (isPublished) ask();
+    // A draft that cannot be saved also asks, so the author is never stuck on the page or silently loses text.
+    else void saveAndLeave(proceed, ask);
+  });
+
+  // "Update" in the dialog: if it fails the dialog closes and the form shows what is wrong.
+  const handleSaveFromDialog = () => {
+    const proceed = leaveTo;
+    setLeaveTo(null);
+    if (proceed) void saveAndLeave(proceed, () => {});
+  };
+
+  const handleDiscardFromDialog = () => {
+    const proceed = leaveTo;
+    setLeaveTo(null);
+    proceed?.();
+  };
+
+  const onSubmit = async (values: z.infer<typeof postSchema>) => {
+    // A draft and a publish both return to the list.
+    if (await savePost(values)) leaveGuard.goTo("/admin/posts");
+  };
+
+  // A published post with unsaved changes: only the browser's own prompt can stop a closing tab.
+  useEffect(() => {
+    if (!hasUnsavedChanges || !isPublished) return;
+    const warnBeforeClosing = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeClosing);
+    return () => window.removeEventListener("beforeunload", warnBeforeClosing);
+  }, [hasUnsavedChanges, isPublished]);
+
   // Leaving the tab or closing the browser sends a draft or archived post's unsaved edits to the server.
   // keepalive lets the request finish after the page has gone. Nothing is shown if it fails.
-  const isFormDirty = form.formState.isDirty;
   useEffect(() => {
     if (isNewRoute || !id) return;
     const saveInBackground = () => {
-      if (!isFormDirty) return;
+      if (!hasUnsavedChanges) return;
       const values = form.getValues();
       if (!BACKGROUND_SAVE_STATUSES.includes(postResponse?.data?.status ?? "")) return;
       if (!BACKGROUND_SAVE_STATUSES.includes(values.status)) return;
@@ -331,7 +398,7 @@ export default function PostFormPage({ params }: PostFormPageProps) {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", saveInBackground);
     };
-  }, [id, isNewRoute, postResponse, form, isFormDirty]);
+  }, [id, isNewRoute, postResponse, form, hasUnsavedChanges]);
 
   if (isPostLoading) {
     return (
@@ -768,6 +835,24 @@ export default function PostFormPage({ params }: PostFormPageProps) {
       </Form>
 
       {/* Modals */}
+      <ConfirmModal
+        isOpen={leaveTo !== null}
+        title={t("unsaved_leave_title")}
+        message={t("unsaved_leave_message")}
+        cancelText={t("unsaved_leave_discard")}
+        confirmText={isPublished ? t("update") : t("save")}
+        tone="primary"
+        onClose={() => setLeaveTo(null)} // the cross: stay on the page
+        onCancel={handleDiscardFromDialog}
+        onConfirm={handleSaveFromDialog}
+      />
+
+      {isSavingToLeave && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/60" data-test-id="saving-before-leave">
+          <Loader2 className="animate-spin text-muted-foreground" size={32} />
+        </div>
+      )}
+
       {activeCropMediaId && (
         <ImageCropModal
           media={

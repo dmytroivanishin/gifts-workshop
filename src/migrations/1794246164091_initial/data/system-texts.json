@@ -3067,5 +3067,41 @@
     },
     "area": "public",
     "code": "catalog_filling_notice"
+  },
+  {
+    "id": "c894b7dc-f479-46d4-90ff-abdced547ab1",
+    "content": {
+      "ru": "Перед уходом",
+      "en": "Before you leave"
+    },
+    "area": "admin",
+    "code": "unsaved_leave_title"
+  },
+  {
+    "id": "dff2dc45-6cd4-483f-8c43-a011d87a515b",
+    "content": {
+      "ru": "Есть несохранённая информация. Обновить работу перед уходом?",
+      "en": "There is unsaved information. Update the work before leaving?"
+    },
+    "area": "admin",
+    "code": "unsaved_leave_message"
+  },
+  {
+    "id": "162c374b-1288-4b03-96bf-8dca30b140d2",
+    "content": {
+      "ru": "Уйти без сохранения",
+      "en": "Leave without saving"
+    },
+    "area": "admin",
+    "code": "unsaved_leave_discard"
+  },
+  {
+    "id": "9a1a9dc5-0e3a-4d0b-98e1-8ca9571d84f0",
+    "content": {
+      "ru": "Черновик сохранён",
+      "en": "Draft saved"
+    },
+    "area": "admin",
+    "code": "draft_saved"
   }
 ]
