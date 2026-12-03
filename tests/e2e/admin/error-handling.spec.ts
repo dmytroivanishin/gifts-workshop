@@ -5,6 +5,7 @@ import { tinyPng } from "../../api/helpers/images";
 import { loginAsAdmin } from "../helpers/auth";
 import { pickComboboxOption } from "../helpers/combobox";
 import { categoryTitleSpan, categoryRow } from "../helpers/categoryRows";
+import { deleteMediaCard } from "../helpers/media";
 
 const FILE_KEY = "e2e-error-handling";
 
@@ -108,11 +109,10 @@ test.describe("admin: error toasts and conflict handling", () => {
       // own id instead (data-test-id), which createMedia already gives us directly.
       const card = page.getByTestId(`media-card-${media.id}`);
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: "delete", exact: true }).click();
-      await page.getByTestId("confirm-modal-confirm").click();
+      await deleteMediaCard(page, media.id);
 
-      // The global middleware's automatic toast is the only one (the page no longer dispatches its own).
-      await expect(page.getByText("Cannot delete media because it is used in a post.")).toBeVisible();
+      // The test database has no system texts, so the message shows as its key.
+      await expect(page.getByText("MEDIA_IN_USE")).toBeVisible();
       await expect(card).toBeVisible();
     } finally {
       await post.cleanup();
@@ -186,7 +186,7 @@ test.describe("admin: error toasts and conflict handling", () => {
     }
   });
 
-  test("confirming delete on a media row removed behind the UI's back shows a clean error, not a crash", async ({ page }) => {
+  test("confirming delete on a media row removed behind the UI's back just drops the card, no crash", async ({ page }) => {
     const filename = `e2e-err-race-${Date.now()}.png`;
     const media = await createMedia(admin, await tinyPng(), { filename });
     let deletedViaRace = false;
@@ -198,7 +198,8 @@ test.describe("admin: error toasts and conflict handling", () => {
       // See the poster-conflict test above: locate by id, not by the generated display name.
       const card = page.getByTestId(`media-card-${media.id}`);
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: "delete", exact: true }).click();
+      await page.getByTestId(`media-select-${media.id}`).click();
+      await page.getByTestId("bulk-delete-button").click();
 
       // Delete it via the real API behind the modal's back before confirming.
       await admin.delete(`/api/v1/media/${media.id}`);
@@ -206,9 +207,8 @@ test.describe("admin: error toasts and conflict handling", () => {
 
       await page.getByTestId("confirm-modal-confirm").click();
 
-      // mediaController.deleteMedia throws NotFoundError("Media not found") when the service's
-      // delete() returns false — a clean 404, not an uncaught exception or a blank page.
-      await expect(page.getByText("Media not found")).toBeVisible();
+      // The bulk delete skips an image that is already gone: no error, and its card disappears.
+      await expect(card).toHaveCount(0);
       // No crash: the page is still interactive.
       await expect(page.locator("body")).toBeVisible();
     } finally {

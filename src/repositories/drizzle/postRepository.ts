@@ -155,6 +155,14 @@ export class PostRepository extends DrizzleBaseRepository<Post, PopulatedPost, Q
     return Number(count);
   }
 
+  async resetMediaPosition(mediaId: string): Promise<void> {
+    if (!isUUID(mediaId)) return;
+    await drizzleDatabase.getDb()
+      .update(postsToMedia)
+      .set({ position: null })
+      .where(eq(postsToMedia.mediaId, mediaId));
+  }
+
   async releaseArchivedPosters(mediaIds: string[]): Promise<void> {
     const validIds = mediaIds.filter(isUUID);
     if (!validIds.length) return;

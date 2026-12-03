@@ -9,5 +9,6 @@ export interface IMediaService {
   uploadAndSaveMedia(buffer: Buffer, mimeType: string, userId: string, contentHash?: string, signal?: AbortSignal): Promise<Media>;
   uploadMedia(file: File, userId: string, signal?: AbortSignal): Promise<Media>;
   deleteMedia(id: string): Promise<boolean>;
+  rotateMedia(id: string, direction: "left" | "right"): Promise<Media>;
   bulkDeleteMedia(ids: string[]): Promise<{ deleted: string[]; blocked: { id: string; reason: string }[] }>;
 }

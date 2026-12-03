@@ -9,6 +9,9 @@ import { ClientAbortedError } from "@/common/errors/clientAborted";
 import { storageService } from "@/modules/storage/StorageService";
 import { generateMediaName } from "@/utils/mediaName";
 import { abortedUploadError } from "@/utils/uploadAbort";
+import { revalidateTag } from "next/cache";
+import { NotFoundError } from "@/common/errors/notFound";
+import type { RotateDirection } from "@/utils/jpegOrientation";
 
 const UNIQUE_VIOLATION = "23505";
 const CONTENT_HASH_INDEX = "media_content_hash_idx";
@@ -211,6 +214,38 @@ export class MediaService implements IMediaService {
     }
 
     return deleted;
+  }
+
+  // Turns an image by 90 degrees without recompressing it. New files are written first, then the row is
+  // moved to them, then the old files go: at every point the row points at files that exist.
+  async rotateMedia(id: string, direction: RotateDirection): Promise<Media> {
+    const media = await this.mediaRepo.getById(id);
+    if (!media) throw new NotFoundError("Media not found");
+
+    const files = await storageService.rotateImage(media.originalUrl, media.thumbnailUrl, media.displayName, direction);
+    // The sides swap with every quarter turn.
+    const width = media.height;
+    const height = media.width;
+    let updated: Media | undefined;
+    try {
+      updated = await this.mediaRepo.replaceFiles(id, media.originalUrl, {
+        ...files,
+        width,
+        height,
+        orientation: width >= height ? "Landscape" : "Portrait",
+      });
+      // Another request changed or removed the row in between.
+      if (!updated) throw new ConflictError("The image was changed meanwhile. Try again.", "MEDIA_CHANGED");
+    } catch (error) {
+      await storageService.deleteImage(files.originalUrl, files.thumbnailUrl);
+      throw error;
+    }
+
+    await this.postRepo.resetMediaPosition(id);
+    await storageService.deleteImage(media.originalUrl, media.thumbnailUrl);
+    // Cached posts carry the old file addresses.
+    revalidateTag("posts", { expire: 0 });
+    return updated;
   }
 
   async bulkDeleteMedia(ids: string[]): Promise<{ deleted: string[]; blocked: { id: string; reason: string }[] }> {

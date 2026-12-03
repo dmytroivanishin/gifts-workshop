@@ -3,7 +3,7 @@
 import { cn } from "@/utils/cn";
 import { useRef, useState } from "react";
 import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_FILE_BYTES } from "@/utils/uploadLimits";
-import { Upload, Trash2, Loader2, AlertTriangle, Copy, X, ZoomIn } from "lucide-react";
+import { Upload, Trash2, Loader2, AlertTriangle, Copy, X, ZoomIn, RotateCcw, RotateCw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "@/i18n";
 import ConfirmModal from "@/components/shared/ConfirmModal";
@@ -11,14 +11,13 @@ import { useUploadLeaveGuard } from "@/hooks/useUploadLeaveGuard";
 import SearchInput from "@/components/shared/SearchInput";
 import { SelectionMark } from "@/components/shared/SelectionMark";
 import { FullscreenGallery } from "@/components/shared/FullscreenGallery";
-import { useDeleteConfirm } from "@/hooks/useDeleteConfirm";
 import { useMediaClipboard } from "@/hooks/useMediaClipboard";
 import { useDispatch } from "react-redux";
 import { addNotification } from "@/store/slices/notificationSlice";
 import {
   useGetMediaQuery,
   useUploadMediaMutation,
-  useDeleteMediaMutation,
+  useRotateMediaMutation,
   useBulkDeleteMediaMutation,
   useLazyGetMediaByHashQuery,
 } from "@/store/api";
@@ -90,24 +89,10 @@ export default function AdminMedia() {
   const { data: mediaData, isLoading } = useGetMediaQuery(search ? { search } : undefined);
   const [uploadMedia] = useUploadMediaMutation();
   const [getMediaByHash] = useLazyGetMediaByHashQuery();
-  const [deleteMedia] = useDeleteMediaMutation();
+  const [rotateMedia] = useRotateMediaMutation();
+  // Cards with a turn in progress: their buttons wait, so a double tap cannot turn a picture twice.
+  const [rotatingIds, setRotatingIds] = useState<Set<string>>(new Set());
   const [bulkDeleteMedia, { isLoading: isBulkDeleting }] = useBulkDeleteMediaMutation();
-  const {
-    isOpen: isDeleteOpen,
-    handleDeleteClick,
-    handleConfirmDelete,
-    handleClose: handleDeleteClose,
-  } = useDeleteConfirm(deleteMedia, {
-    onSuccess: () => {
-      dispatch(addNotification({ type: 'success', messageKey: 'media_deleted' }));
-    },
-    // No dispatch(addNotification(...)) here: notificationMiddleware.ts already toasts every
-    // rejected RTK Query mutation app-wide, including this one (e.g. 409 MEDIA_IN_USE) — same
-    // reasoning as handleFiles' catch block below.
-    onError: (error: unknown) => console.error("Failed to delete media", error),
-    closeOnError: true,
-  });
-
   const handleSearchChange = (value: string) => {
     setSearch(value);
     setSelectedIds(new Set());
@@ -136,6 +121,22 @@ export default function AdminMedia() {
     }
   };
 
+  const handleRotate = async (id: string, direction: "left" | "right") => {
+    setRotatingIds((previous) => new Set(previous).add(id));
+    try {
+      await rotateMedia({ id, direction }).unwrap();
+    } catch (error: unknown) {
+      // The notification middleware already toasts the rejection.
+      console.error("Failed to rotate media", error);
+    } finally {
+      setRotatingIds((previous) => {
+        const next = new Set(previous);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
   const handleConfirmBulkDelete = async () => {
     const ids = Array.from(selectedIds);
     try {
@@ -146,7 +147,10 @@ export default function AdminMedia() {
       // Deleted media can no longer be pasted anywhere: drop it from the buffer too.
       clipboard.remove(deleted);
 
-      if (blocked.length > 0) {
+      if (ids.length === 1 && blocked.length === 1) {
+        // The trash button is the only way to delete one image too, so say it about that image.
+        dispatch(addNotification({ type: 'error', messageKey: 'MEDIA_IN_USE' }));
+      } else if (blocked.length > 0) {
         dispatch(addNotification({
           type: deleted.length > 0 ? 'warning' : 'error',
           messageKey: 'media_bulk_partial',
@@ -156,8 +160,8 @@ export default function AdminMedia() {
         dispatch(addNotification({ type: 'success', messageKey: 'media_bulk_deleted' }));
       }
     } catch (error: unknown) {
-      // No dispatch(addNotification(...)) here either: same reasoning as the single-delete
-      // onError above — the middleware already toasts the rejection.
+      // No dispatch(addNotification(...)) here: notificationMiddleware.ts already toasts every
+      // rejected RTK Query mutation app-wide.
       setIsBulkDeleteOpen(false);
       console.error("Failed to bulk-delete media", error);
     }
@@ -542,14 +546,25 @@ export default function AdminMedia() {
                   <div className="text-[10px] text-muted-foreground mt-0.5">{item.size}</div>
                 </div>
 
-                <button
-                  onClick={() => handleDeleteClick(item.id)}
-                  className={cn(BUTTON_M_SIZE, "w-full rounded-lg border border-destructive/20 hover:border-destructive bg-destructive/5 hover:bg-destructive text-destructive hover:text-white transition-all font-medium flex items-center justify-center gap-1.5 cursor-pointer")}
-                  title={t("delete")}
-                >
-                  <Trash2 size={14} />
-                  {t("delete") || "Delete"}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["left", "right"] as const).map((direction) => {
+                    const Icon = direction === "left" ? RotateCcw : RotateCw;
+                    return (
+                      <button
+                        key={direction}
+                        type="button"
+                        data-test-id={`media-rotate-${direction}-${item.id}`}
+                        title={t(`rotate_${direction}`)}
+                        aria-label={t(`rotate_${direction}`)}
+                        disabled={rotatingIds.has(item.id)}
+                        onClick={() => handleRotate(item.id, direction)}
+                        className={cn(BUTTON_M_SIZE, "w-full rounded-lg border border-border bg-card text-subtle-foreground hover:text-foreground hover:bg-muted transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-default")}
+                      >
+                        <Icon size={14} />
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
             );
@@ -577,16 +592,6 @@ export default function AdminMedia() {
         cancelText={t("leave_upload_stay")}
         onConfirm={leaveGuard.confirmLeave}
         onClose={leaveGuard.stay}
-      />
-
-      <ConfirmModal
-        isOpen={isDeleteOpen}
-        title={t("media_library")}
-        message={t("delete_confirm_media")}
-        confirmText={t("delete") || "Delete"}
-        cancelText={t("cancel") || "Cancel"}
-        onConfirm={handleConfirmDelete}
-        onClose={handleDeleteClose}
       />
 
       <ConfirmModal

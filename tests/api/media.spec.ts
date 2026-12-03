@@ -12,15 +12,19 @@ const FILE_KEY = "media";
 test.describe("media", () => {
   let admin: APIRequestContext;
   let anon: APIRequestContext;
+  // Its own client address, so these uploads do not count against the other tests' upload limit.
+  let rotator: APIRequestContext;
 
   test.beforeAll(async () => {
     admin = await adminContext(FILE_KEY);
     anon = await anonContext(FILE_KEY);
+    rotator = await adminContext(`${FILE_KEY}-rotate`);
   });
 
   test.afterAll(async () => {
     await admin.dispose();
     await anon.dispose();
+    await rotator.dispose();
   });
 
   test("uploads a real JPEG and a real PNG", async () => {
@@ -194,6 +198,65 @@ test.describe("media", () => {
     await expectSuccess(await admin.get(`/api/v1/media/${media.id}`));
 
     await media.cleanup();
+  });
+
+  test("rotate writes new files with the picture turned and removes the old ones", async () => {
+    const created = await createMedia(rotator, await tinyPng());
+    try {
+      const { data: turned } = await expectSuccess<typeof created & { width: number; height: number }>(
+        await admin.post(`/api/v1/media/${created.id}/rotate`, { data: { direction: "right" } })
+      );
+      expect([turned.width, turned.height, turned.orientation]).toEqual([8, 12, "Portrait"]);
+      expect(turned.originalUrl).not.toBe(created.originalUrl);
+      expect(turned.thumbnailUrl).not.toBe(created.thumbnailUrl);
+      for (const url of [turned.originalUrl, turned.thumbnailUrl]) {
+        const file = await anon.get(url);
+        expect(file.status()).toBe(200);
+        expect((await sharp(await file.body()).metadata()).orientation).toBe(6);
+      }
+      for (const url of [created.originalUrl, created.thumbnailUrl]) {
+        expect((await anon.get(url)).status()).toBe(404);
+      }
+
+      const { data: back } = await expectSuccess<{ width: number; height: number; originalUrl: string }>(
+        await admin.post(`/api/v1/media/${created.id}/rotate`, { data: { direction: "left" } })
+      );
+      expect([back.width, back.height]).toEqual([12, 8]);
+      expect((await sharp(await (await anon.get(back.originalUrl)).body()).metadata()).orientation).toBe(1);
+    } finally {
+      await created.cleanup();
+    }
+  });
+
+  test("rotate resets the crop position of that image in posts", async () => {
+    const image = await createMedia(rotator, await tinyPng());
+    const post = await createPost(admin, { status: "Draft" });
+    try {
+      await expectSuccess(
+        await admin.put(`/api/v1/posts/${post.id}`, {
+          data: { status: "Draft", tagsIds: [], media: [{ mediaId: image.id, order: 0, position: { x: 5, y: 0, zoom: 2 } }] },
+        })
+      );
+      await expectSuccess(await admin.post(`/api/v1/media/${image.id}/rotate`, { data: { direction: "left" } }));
+      const { data: saved } = await expectSuccess<{ media: { mediaId: string; position: unknown }[] }>(
+        await admin.get(`/api/v1/posts/${post.id}`)
+      );
+      expect(saved.media.map((item) => item.position ?? null)).toEqual([null]);
+    } finally {
+      await post.cleanup();
+      await image.cleanup();
+    }
+  });
+
+  test("rotate refuses a bad direction, an unknown id and an anonymous caller", async () => {
+    const image = await createMedia(rotator, await tinyPng());
+    try {
+      await expectError(await admin.post(`/api/v1/media/${image.id}/rotate`, { data: { direction: "up" } }), 400);
+      await expectError(await admin.post(`/api/v1/media/${crypto.randomUUID()}/rotate`, { data: { direction: "left" } }), 404);
+      await expectError(await anon.post(`/api/v1/media/${image.id}/rotate`, { data: { direction: "left" } }), 401);
+    } finally {
+      await image.cleanup();
+    }
   });
 
   test("delete is blocked (409 MEDIA_IN_USE) while used as a post's poster, succeeds once detached", async () => {

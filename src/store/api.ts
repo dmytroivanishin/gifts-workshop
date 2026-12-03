@@ -332,14 +332,16 @@ export const api = createApi({
        }),
        invalidatesTags: ["Media"],
      }),
-     deleteMedia: builder.mutation<{ success: boolean }, string>({
-       query: (id) => ({
-         url: `/media/${id}`,
-         method: "DELETE",
-       }),
-       invalidatesTags: ["Media"],
-     }),
-     bulkDeleteMedia: builder.mutation<{ data: { deleted: string[]; blocked: { id: string; reason: string }[] } }, string[]>({
+     rotateMedia: builder.mutation<{ data: Media }, { id: string; direction: "left" | "right" }>({
+      query: ({ id, direction }) => ({
+        url: `/media/${id}/rotate`,
+        method: "POST",
+        body: { direction },
+      }),
+      // Posts carry the file addresses too.
+      invalidatesTags: ["Media", "Post"],
+    }),
+    bulkDeleteMedia: builder.mutation<{ data: { deleted: string[]; blocked: { id: string; reason: string }[] } }, string[]>({
        query: (ids) => ({
          url: "/media/bulk-delete",
          method: "POST",
@@ -546,8 +548,8 @@ export const api = createApi({
    useGetMediaQuery,
    useLazyGetMediaByHashQuery,
    useUploadMediaMutation,
-   useDeleteMediaMutation,
-   useBulkDeleteMediaMutation,
+    useBulkDeleteMediaMutation,
+  useRotateMediaMutation,
   useBulkDeletePostsMutation,
    useGetColorsQuery,
    useCreateColorMutation,

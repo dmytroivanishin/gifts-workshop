@@ -22,6 +22,8 @@ export interface MediaStorage {
   // When `signal` aborts first, the write stops, nothing is left under the key and the call throws
   // StorageTimeoutError. A caller that wants a time limit uses createDeadline (utils/deadline.ts) and clears it.
   put(key: string, data: Buffer, options?: { signal?: AbortSignal }): Promise<void>;
+  // The stored bytes under a key. Throws when there is no such object.
+  get(key: string): Promise<Buffer>;
   remove(keys: string[]): Promise<RemoveResult>;
   // Yields stored objects one at a time, so memory does not grow with the number of files. Temporary
   // files of unfinished writes are not objects and are not yielded.

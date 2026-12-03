@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { tinyPng, fakeImageBytes } from "../../api/helpers/images";
 import { adminContext } from "../../api/helpers/auth";
-import { createPost } from "../../api/helpers/fixtures";
+import { createMedia, createPost } from "../../api/helpers/fixtures";
 import { loginAsAdmin } from "../helpers/auth";
+import { deleteMediaCard } from "../helpers/media";
 
 const FILE_KEY = "e2e-admin-media";
 
@@ -11,7 +12,7 @@ const FILE_KEY = "e2e-admin-media";
 // count 5->6, failed file's name listed, deleted through the real ConfirmModal, count 6->5")
 // a permanent spec instead of a one-off manual check.
 
-test.describe("admin media: real file upload, failed-filename list, delete via ConfirmModal", () => {
+test.describe("admin media: real file upload, failed-filename list, delete via the toolbar", () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto("/admin/media");
@@ -50,9 +51,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via C
     } finally {
       // Cleanup runs even when an assertion above fails: a leaked row would inflate every later
       // test's count in this file.
-      const newCard = page.getByTestId(`media-card-${uploadedId}`);
-      await newCard.locator("button").click();
-      await page.getByTestId("confirm-modal-confirm").click();
+      await deleteMediaCard(page, uploadedId);
       await expect(grid).toHaveCount(before, { timeout: 15_000 });
     }
   });
@@ -104,8 +103,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via C
       for (const id of ids) {
         const card = page.getByTestId(`media-card-${id}`);
         if (await card.count() > 0) {
-          await card.locator("button").click();
-          await page.getByTestId("confirm-modal-confirm").click();
+          await deleteMediaCard(page, id);
           remaining -= 1;
           await expect(grid).toHaveCount(remaining, { timeout: 15_000 });
         }
@@ -152,8 +150,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via C
     await search.fill("");
     await expect(grid).toHaveCount(before + 1, { timeout: 10_000 });
 
-    await card.locator("button").click();
-    await page.getByTestId("confirm-modal-confirm").click();
+    await deleteMediaCard(page, uploaded.id);
     await expect(grid).toHaveCount(before, { timeout: 15_000 });
   });
 
@@ -274,10 +271,37 @@ test.describe("admin media: real file upload, failed-filename list, delete via C
     await expect(grid).toHaveCount(1, { timeout: 10_000 });
 
     await search.fill("");
-    const card = page.getByTestId(`media-card-${original.id}`);
-    await card.locator("button").click();
-    await page.getByTestId("confirm-modal-confirm").click();
+    await deleteMediaCard(page, original.id);
     await expect(grid).toHaveCount(before, { timeout: 15_000 });
+  });
+
+  test("the two card buttons turn the picture right and back, and the turn survives a reload", async ({ page }) => {
+    const admin = await adminContext(FILE_KEY);
+    const media = await createMedia(admin, await tinyPng(), { filename: `e2e-media-rotate-${Date.now()}.png` });
+
+    try {
+      await page.goto("/admin/media");
+      const card = page.getByTestId(`media-card-${media.id}`);
+      const image = card.locator("img");
+      // The browser applies the file's orientation note: naturalWidth/Height are what the owner sees.
+      const shown = () => image.evaluate((element: HTMLImageElement) => `${element.naturalWidth}x${element.naturalHeight}`);
+      await expect(card.getByText("12x8")).toBeVisible();
+      await expect.poll(shown).toBe("12x8");
+
+      await page.getByTestId(`media-rotate-right-${media.id}`).click();
+      await expect(card.getByText("8x12")).toBeVisible();
+      await expect.poll(shown).toBe("8x12");
+
+      await page.reload();
+      await expect.poll(shown).toBe("8x12");
+
+      await page.getByTestId(`media-rotate-left-${media.id}`).click();
+      await expect(card.getByText("12x8")).toBeVisible();
+      await expect.poll(shown).toBe("12x8");
+    } finally {
+      await media.cleanup();
+      await admin.dispose();
+    }
   });
 
   test("selecting more files than NEXT_PUBLIC_MAX_FILES_PER_UPLOAD rejects the whole batch up front", async ({

@@ -3103,5 +3103,32 @@
     },
     "area": "admin",
     "code": "draft_saved"
+  },
+  {
+    "id": "fb988ee5-906a-431f-a17e-04f149239497",
+    "content": {
+      "ru": "Повернуть влево",
+      "en": "Rotate left"
+    },
+    "area": "admin",
+    "code": "rotate_left"
+  },
+  {
+    "id": "c458628d-c536-4326-b2c4-157eb4995c87",
+    "content": {
+      "ru": "Повернуть вправо",
+      "en": "Rotate right"
+    },
+    "area": "admin",
+    "code": "rotate_right"
+  },
+  {
+    "id": "0cfaaa9a-8f48-4fa4-9bd4-5c65113a31d6",
+    "content": {
+      "ru": "Изображение изменилось, попробуйте ещё раз",
+      "en": "The image changed meanwhile, try again"
+    },
+    "area": "admin",
+    "code": "MEDIA_CHANGED"
   }
 ]

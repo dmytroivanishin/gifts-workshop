@@ -34,6 +34,8 @@ export const localizedStringSchema = z.record(
 // endpoint deletes the whole batch in one query.
 export const bulkIdsSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) });
 
+export const rotateMediaSchema = z.object({ direction: z.enum(["left", "right"]) });
+
 export const slugSchema = z
   .string()
   .regex(/^[a-z0-9-]+$/, "error_invalid_slug")

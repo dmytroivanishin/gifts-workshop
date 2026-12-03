@@ -50,6 +50,19 @@ export class MediaRepository extends DrizzleBaseRepository<Media, Media, MediaQu
     return sql`${media.displayName} ILIKE ${pattern}`;
   }
 
+  async replaceFiles(
+    id: string,
+    expectedOriginalUrl: string,
+    changes: Pick<Media, "originalUrl" | "thumbnailUrl" | "width" | "height" | "orientation">
+  ): Promise<Media | undefined> {
+    const [record] = await drizzleDatabase.getDb()
+      .update(media)
+      .set(changes)
+      .where(and(eq(media.id, id), eq(media.originalUrl, expectedOriginalUrl)))
+      .returning();
+    return record ? this.populate(record) : undefined;
+  }
+
   async findByContentHash(hash: string): Promise<Media | undefined> {
     const records = await drizzleDatabase.getDb().select().from(media).where(eq(media.contentHash, hash)).limit(1);
     if (!records.length) return undefined;

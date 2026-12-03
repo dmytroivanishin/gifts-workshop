@@ -3,7 +3,7 @@ import { sendSuccess, withErrorHandling } from "@/utils/apiResponse";
 import { IMediaService } from "@/interfaces/services";
 import { NotFoundError } from "@/common/errors/notFound";
 import { validateRequest, parseJsonBody } from "@/utils/validateRequest";
-import { mediaSchema, bulkIdsSchema } from "@/common/validation/schemas";
+import { mediaSchema, bulkIdsSchema, rotateMediaSchema } from "@/common/validation/schemas";
 import { getUserId } from "@/utils/auth";
 import { ValidationError } from "@/common/errors/validation";
 import { UnauthorizedError } from "@/common/errors/unauthorized";
@@ -96,6 +96,11 @@ export class MediaController {
       throw new NotFoundError("Media not found");
     }
     return sendSuccess({ success: true });
+  });
+
+  rotateMedia = withErrorHandling(async (request: Request, id: string) => {
+    const { direction } = await validateRequest(rotateMediaSchema, await parseJsonBody(request));
+    return sendSuccess(await this.mediaService.rotateMedia(id, direction));
   });
 
   bulkDeleteMedia = withErrorHandling(async (request: Request) => {

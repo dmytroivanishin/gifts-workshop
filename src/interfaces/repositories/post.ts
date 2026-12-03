@@ -14,6 +14,8 @@ export interface IPostRepository extends IBaseRepository<Post, PopulatedPost, Qu
   // Archived posts don't hold media: their poster is cleared right before the media row goes, so the
   // poster FK (restrict) never blocks the delete.
   releaseArchivedPosters(mediaIds: string[]): Promise<void>;
+  // Crop positions are measured on the picture as it was shown, so a rotated image loses them.
+  resetMediaPosition(mediaId: string): Promise<void>;
   deleteMany(ids: string[]): Promise<string[]>;
   countByStatus(status: PostStatus): Promise<number>;
   // Slugs of every post (any status) that look like the placeholder pattern untitled-N, for numbering.

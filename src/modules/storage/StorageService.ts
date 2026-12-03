@@ -6,6 +6,7 @@ import { createDeadline } from "@/utils/deadline";
 import { ValidationError } from "@/common/errors/validation";
 import { ClientAbortedError } from "@/common/errors/clientAborted";
 import { LocalFolderStorage } from "@/modules/storage/localFolderStorage";
+import { rotateJpeg, type RotateDirection } from "@/utils/jpegOrientation";
 import type { ProcessedImageResult } from "@/interfaces/storage";
 import { mediaFolderRoot, mediaPublicBaseUrl } from "@/modules/storage/mediaFolder";
 
@@ -92,7 +93,9 @@ export class StorageService {
     const uniqueThumbnailName = `${folderName}/thumb${ext}`;
 
     // Process Preview (Max PREVIEW_MAX_PX x PREVIEW_MAX_PX)
+    // autoOrient applies the camera's "turn me" note to the pixels: the note itself is not kept on re-encode.
     const originalPipeline = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+      .autoOrient()
       .resize({
         width: PREVIEW_MAX_PX,
         height: PREVIEW_MAX_PX,
@@ -104,6 +107,7 @@ export class StorageService {
 
     // Process Thumbnail (Max THUMBNAIL_MAX_PX x THUMBNAIL_MAX_PX)
     const thumbnailPipeline = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+      .autoOrient()
       .resize({
         width: THUMBNAIL_MAX_PX,
         height: THUMBNAIL_MAX_PX,
@@ -159,6 +163,39 @@ export class StorageService {
       height: finalHeight,
       orientation
     };
+  }
+
+  // Writes turned copies of a stored image under new names, so no browser keeps showing the old picture
+  // from its cache. The old files stay: the caller removes them once the row points at the new ones.
+  async rotateImage(
+    originalUrl: string,
+    thumbnailUrl: string,
+    displayName: string,
+    direction: RotateDirection
+  ): Promise<{ originalUrl: string; thumbnailUrl: string }> {
+    const prefix = `${publicBaseUrl()}/`;
+    if (!originalUrl.startsWith(prefix) || !thumbnailUrl.startsWith(prefix)) {
+      throw new ValidationError("Only images stored here can be rotated.", [{ field: "id", message: "external image" }]);
+    }
+    const folderName = `${displayName}-${Date.now()}-${generateStorageSuffix()}`;
+    const files = [
+      { from: originalUrl.slice(prefix.length), to: `${folderName}/preview.jpg` },
+      { from: thumbnailUrl.slice(prefix.length), to: `${folderName}/thumb.jpg` },
+    ];
+    const deadline = createDeadline(WRITE_TIMEOUT_MS);
+    try {
+      await mediaStorage().ensureReady();
+      for (const file of files) {
+        const turned = rotateJpeg(await mediaStorage().get(file.from), direction);
+        await mediaStorage().put(file.to, turned, { signal: deadline.signal });
+      }
+    } catch (error) {
+      await this.removeKeys(files.map((file) => file.to));
+      throw error;
+    } finally {
+      deadline.clear();
+    }
+    return { originalUrl: `${prefix}${files[0].to}`, thumbnailUrl: `${prefix}${files[1].to}` };
   }
 
   // Best-effort removal of keys; a failure is logged, not thrown, so the caller's original error wins.

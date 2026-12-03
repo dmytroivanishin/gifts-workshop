@@ -1,4 +1,4 @@
-import { mkdir, open, opendir, realpath, rename, rmdir, statfs, stat, lstat, unlink, access, constants } from "node:fs/promises";
+import { mkdir, open, opendir, readFile, realpath, rename, rmdir, statfs, stat, lstat, unlink, access, constants } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { BaseError } from "@/common/errors/base";
@@ -129,6 +129,17 @@ export class LocalFolderStorage implements MediaStorage {
     }
 
     await this.syncDirectory(directory);
+  }
+
+  async get(key: string): Promise<Buffer> {
+    const target = this.resolvePath(key);
+    try {
+      // A symbolic link must not be able to expose a file outside the folder.
+      if (!(await lstat(target)).isFile()) throw new InvalidStorageKeyError("Storage key is not a file.");
+      return await readFile(target);
+    } catch (error) {
+      throw toStorageError(error);
+    }
   }
 
   async remove(keys: string[]): Promise<RemoveResult> {
