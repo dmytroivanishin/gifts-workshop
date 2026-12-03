@@ -1,7 +1,7 @@
 import { DrizzleBaseRepository } from "./baseRepository";
-import { media } from "./schema";
+import { media, posts, postsToMedia } from "./schema";
 import { Media } from "@/types";
-import { desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, notExists, or, SQL, sql } from "drizzle-orm";
 import { IMediaRepository, MediaQueryOptions } from "@/interfaces/repositories";
 import { drizzleDatabase } from "./database";
 
@@ -18,12 +18,34 @@ export class MediaRepository extends DrizzleBaseRepository<Media, Media, MediaQu
     return desc(media.createdAt);
   }
 
-  protected override buildFilter(options?: MediaQueryOptions) {
-    if (!options?.search) return undefined;
+  protected override buildFilter(options?: MediaQueryOptions): SQL | undefined {
+    return and(
+      options?.unused ? this.unusedFilter() : undefined,
+      options?.search ? this.searchFilter(options.search) : undefined
+    );
+  }
+
+  // Media no post holds, as a cover or in a gallery. Archived posts do not count: this is the same rule
+  // as the delete protection (postRepository.countByPoster/countGalleryUsage), and the two must agree.
+  private unusedFilter(): SQL | undefined {
+    const db = drizzleDatabase.getDb();
+    const asCover = db
+      .select({ one: sql`1` })
+      .from(posts)
+      .where(and(eq(posts.posterId, media.id), ne(posts.status, "Archived")));
+    const inGallery = db
+      .select({ one: sql`1` })
+      .from(postsToMedia)
+      .innerJoin(posts, eq(posts.id, postsToMedia.postId))
+      .where(and(eq(postsToMedia.mediaId, media.id), ne(posts.status, "Archived")));
+    return and(notExists(asCover), notExists(inGallery));
+  }
+
+  private searchFilter(search: string): SQL {
     // Escape ILIKE wildcards so a literal "%"/"_" is matched literally, same convention
     // tagRepository.ts/postRepository.ts's `search` already use. displayName is a plain
     // varchar (not JSONB like tags.name/posts.title), so no "::text" cast is needed here.
-    const escapedSearch = options.search.replace(/[\\%_]/g, "\\$&");
+    const escapedSearch = search.replace(/[\\%_]/g, "\\$&");
     const pattern = `%${escapedSearch}%`;
     return sql`${media.displayName} ILIKE ${pattern}`;
   }

@@ -4,6 +4,7 @@ import { createCategory, createCollection, createColor, createMedia, createPost 
 import { tinyPng } from "../../api/helpers/images";
 import { loginAsAdmin } from "../helpers/auth";
 import { pickComboboxOption } from "../helpers/combobox";
+import { openNewPostEditor } from "../helpers/postEditor";
 
 // Scoped to admin pages, not public ones: the site will mostly be filled in from a phone, so the
 // editing side is the one that actually needs to work there. iPhone 13 (390px wide) is safely
@@ -139,7 +140,9 @@ test.describe("admin on a mobile viewport (390px): dashboard, categories, media 
     page,
   }) => {
     await loginAsAdmin(page);
-    await page.goto("/admin/posts/new");
+    // A media no post holds: the picker does not offer the one the published post above uses.
+    const freeMedia = await createMedia(admin, await tinyPng(), { filename: "e2e-mobile-free.png" });
+    const createdPostId = await openNewPostEditor(page, admin);
 
     await page.getByLabel("title").fill("E2E Mobile New Post");
 
@@ -149,22 +152,19 @@ test.describe("admin on a mobile viewport (390px): dashboard, categories, media 
     await pickComboboxOption(page, "category", "E2E Mobile Category");
 
     await page.getByText("add_media").click();
-    await page.getByTestId(`media-option-${media.id}`).click();
+    await expect(page.getByTestId(`media-option-${media.id}`)).toHaveCount(0);
+    await page.getByTestId(`media-option-${freeMedia.id}`).click();
     await page.getByText("confirm_selection").click();
 
     const publishButton = page.getByTestId("post-publish-button");
     await expect(publishButton).toBeEnabled();
 
-    const createResponsePromise = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/posts") && res.request().method() === "POST"
-    );
-    await publishButton.click();
-    const createResponse = await createResponsePromise;
-    const createdPostId = (await createResponse.json()).data.id as string;
     try {
+      await publishButton.click();
       await page.waitForURL(/\/admin\/posts$/);
     } finally {
       await admin.delete(`/api/v1/posts/${createdPostId}`);
+      await freeMedia.cleanup();
     }
   });
 });

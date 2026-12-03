@@ -92,6 +92,17 @@ describe("MediaService.getAllMedia", () => {
 
     expect(repo.getAll).toHaveBeenCalledWith({ search: "wool" });
   });
+
+  it("passes unused through to the repo in both branches", async () => {
+    const repo = makeMediaRepo([media("a")]);
+    const service = new MediaService(repo, makePostRepo());
+
+    await service.getAllMedia({ unused: true });
+    await service.getAllMedia({ page: 1, limit: 10, unused: true });
+
+    expect(repo.getAll).toHaveBeenNthCalledWith(1, { search: undefined, unused: true });
+    expect(repo.getAll).toHaveBeenNthCalledWith(2, { page: 1, limit: 11, offset: 0, search: undefined, unused: true });
+  });
 });
 
 describe("MediaService.bulkDeleteMedia", () => {

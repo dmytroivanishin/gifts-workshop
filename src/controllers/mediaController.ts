@@ -18,7 +18,11 @@ export class MediaController {
   getMedia = withErrorHandling(async (request: Request) => {
     const { page, limit } = getPaginationParams(request);
     const search = getSearchParam(request);
-    const result = await this.mediaService.getAllMedia({ page, limit, search });
+    const { unused } = await validateRequest(
+      z.object({ unused: z.enum(["true", "false"]).optional() }),
+      { unused: new URL(request.url).searchParams.get("unused") ?? undefined }
+    );
+    const result = await this.mediaService.getAllMedia({ page, limit, search, unused: unused === "true" });
     return sendSuccess(result.data, result.meta);
   });
 

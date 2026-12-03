@@ -41,8 +41,8 @@ export class MediaService implements IMediaService {
 
   async getAllMedia(options?: MediaQueryOptions): Promise<PaginatedResult<Media>> {
     // Same "no page/limit args = everything" convention as tagService/categoryService: the
-    // admin media library has never been paginated (it loads the whole list), only `search`
-    // narrows it. A caller that does pass page/limit still gets real pagination.
+    // admin media library has never been paginated (it loads the whole list), only `search` and
+    // `unused` narrow it. A caller that does pass page/limit still gets real pagination.
     if (options?.page || options?.limit) {
       const page = options.page || 1;
       const limit = options.limit || 20;
@@ -52,12 +52,13 @@ export class MediaService implements IMediaService {
         limit: limit + 1,
         offset: (page - 1) * limit,
         search: options.search,
+        unused: options.unused,
       });
 
       return paginate(mediaList, { page, limit });
     }
 
-    const mediaList = await this.mediaRepo.getAll({ search: options?.search });
+    const mediaList = await this.mediaRepo.getAll({ search: options?.search, unused: options?.unused });
     return paginate(mediaList, { page: 1, limit: mediaList.length });
   }
 

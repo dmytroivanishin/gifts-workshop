@@ -244,6 +244,55 @@ test.describe("media", () => {
     await post.cleanup();
   });
 
+  // ?unused=true is what the post editor's picker offers. Assertions look only at this test's own rows:
+  // other spec files create media and posts in the same database at the same time.
+  test("unused=true hides media held as a cover or in a gallery, by drafts too, but not by archived posts", async () => {
+    // Its own client address, so these uploads do not use up the file's shared upload rate limit.
+    const uploader = await adminContext(`${FILE_KEY}-unused`);
+    const free = await createMedia(uploader);
+    const draftCover = await createMedia(uploader);
+    const publishedCover = await createMedia(uploader);
+    const inGallery = await createMedia(uploader);
+    const archivedOnly = await createMedia(uploader);
+    const draft = await createPost(admin, { status: "Draft", posterId: draftCover.id });
+    const published = await createPost(admin, { status: "Published", posterId: publishedCover.id });
+    const withGallery = await createPost(admin, { status: "Draft" });
+    const archived = await createPost(admin, { status: "Archived", posterId: archivedOnly.id });
+    const own = [free, draftCover, publishedCover, inGallery, archivedOnly];
+
+    const ownIdsListedBy = async (url: string): Promise<string[]> => {
+      const res = await expectSuccess<{ id: string }[]>(await admin.get(url));
+      const listed = new Set(res.data.map((item) => item.id));
+      return own.filter((item) => listed.has(item.id)).map((item) => item.id);
+    };
+
+    try {
+      await expectSuccess(
+        await admin.put(`/api/v1/posts/${withGallery.id}`, {
+          data: { status: "Draft", media: [{ mediaId: inGallery.id, order: 1 }] },
+        })
+      );
+
+      expect(await ownIdsListedBy("/api/v1/media?unused=true")).toEqual([free.id, archivedOnly.id]);
+      // Without the filter the library still gets everything.
+      expect(await ownIdsListedBy("/api/v1/media")).toEqual(own.map((item) => item.id));
+      expect(await ownIdsListedBy("/api/v1/media?unused=false")).toEqual(own.map((item) => item.id));
+
+      // Combined with the name search.
+      expect(await ownIdsListedBy(`/api/v1/media?unused=true&search=${free.displayName}`)).toContain(free.id);
+      expect(await ownIdsListedBy(`/api/v1/media?unused=true&search=${inGallery.displayName}`)).not.toContain(inGallery.id);
+    } finally {
+      for (const post of [draft, published, withGallery, archived]) await post.cleanup();
+      for (const item of own) await item.cleanup();
+      await uploader.dispose();
+    }
+  });
+
+  test("unused accepts only true or false, and the filtered list still needs an admin", async () => {
+    await expectError(await admin.get("/api/v1/media?unused=yes"), 400, "VALIDATION_ERROR");
+    await expectError(await anon.get("/api/v1/media?unused=true"), 401);
+  });
+
   test("a poster used by a draft still blocks the delete (409 MEDIA_IN_USE)", async () => {
     const poster = await createMedia(admin);
     const draft = await createPost(admin, { status: "Draft", posterId: poster.id });

@@ -2,7 +2,14 @@
 
 import { addMissingTags, mergeTagsById } from "@/utils/tags";
 import { hasLocalizedValue } from "@/utils/localization";
-import { SelectedMedia, postToFormValues, postToSelectedImages, buildTagOptions } from "./postEditorMapping";
+import {
+  SelectedMedia,
+  postToFormValues,
+  postToSelectedImages,
+  buildTagOptions,
+  coverAfterGalleryChange,
+  savedMediaIds,
+} from "./postEditorMapping";
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Save, Loader2, Archive as ArchiveIcon, Send, Calendar as CalendarIcon, ClipboardPaste, X } from "lucide-react";
@@ -213,6 +220,13 @@ export default function PostFormPage({ params }: PostFormPageProps) {
     }
   }, [showCreateHeading, collections, categories, form]);
 
+  const moveCoverIfRemoved = (gallery: SelectedMedia[]) => {
+    const cover = coverAfterGalleryChange(gallery, coverImage);
+    if (cover.keep) return;
+    setCoverImage(cover.coverId);
+    setCoverPosition(cover.position ?? null);
+  };
+
   const handleMediaSelect = (mediaArray: { mediaId: string; url: string }[]) => {
     const newSelected = mediaArray.map(entry => {
       const existing = selectedImages.find(selected => selected.mediaId === entry.mediaId);
@@ -220,13 +234,7 @@ export default function PostFormPage({ params }: PostFormPageProps) {
     });
     setSelectedImages(newSelected);
     setIsMediaPickerOpen(false);
-
-    if (newSelected.length > 0 && !coverImage) {
-      setCoverImage(newSelected[0].mediaId);
-    } else if (newSelected.length === 0) {
-      setCoverImage("");
-      setCoverPosition(null);
-    }
+    moveCoverIfRemoved(newSelected);
   };
 
   // Pastes the media copied in the library: merges into the current gallery (never replaces it,
@@ -694,10 +702,7 @@ export default function PostFormPage({ params }: PostFormPageProps) {
                 onRemove={(id) => {
                   const newSelected = selectedImages.filter((image) => image.mediaId !== id);
                   setSelectedImages(newSelected);
-                  if (coverImage === id) {
-                    setCoverImage(newSelected.length > 0 ? newSelected[0].mediaId : "");
-                    setCoverPosition(newSelected.length > 0 && newSelected[0].position ? newSelected[0].position : null);
-                  }
+                  moveCoverIfRemoved(newSelected);
                 }}
               />
             )}
@@ -786,6 +791,7 @@ export default function PostFormPage({ params }: PostFormPageProps) {
       {isMediaPickerOpen && (
         <MediaPickerModal
           selectedIds={selectedImages.map(image => image.mediaId)}
+          savedIds={savedMediaIds(postResponse?.data)}
           onSelect={handleMediaSelect}
           onClose={() => setIsMediaPickerOpen(false)}
         />

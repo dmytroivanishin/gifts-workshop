@@ -6,6 +6,7 @@ import { X, Loader2 } from "lucide-react";
 import { SelectionMark } from "@/components/shared/SelectionMark";
 import { useGetMediaQuery } from "@/store/api";
 import { handleImageLoadError } from "@/utils/mediaPlaceholder";
+import { pickerVisibleMedia } from "@/utils/mediaPicker";
 
 import { useTranslation } from "@/i18n";
 import { MODAL_TITLE_CLASS } from "@/utils/designTokens";
@@ -15,14 +16,27 @@ interface MediaPickerModalProps {
   onClose: () => void;
   onSelect: (mediaArray: { mediaId: string; url: string }[]) => void;
   selectedIds: string[];
+  // What the stored post holds: stays visible even after being unticked and not yet saved.
+  savedIds: string[];
 }
 
-export default function MediaPickerModal({ onClose, onSelect, selectedIds }: MediaPickerModalProps) {
-  const { data: mediaResponse, isLoading } = useGetMediaQuery();
+export default function MediaPickerModal({ onClose, onSelect, selectedIds, savedIds }: MediaPickerModalProps) {
+  const { data: mediaResponse, isLoading: isLoadingAll } = useGetMediaQuery();
   const mediaList = mediaResponse?.data || [];
+  // Asked again on every open: saving any post changes what is free, without touching the media cache.
+  const free = useGetMediaQuery({ unused: true }, { refetchOnMountOrArgChange: true });
+  const isLoading = isLoadingAll || free.isFetching;
   const { t } = useTranslation();
   
   const [currentSelected, setCurrentSelected] = useState<string[]>(selectedIds);
+
+  // From the props, not from currentSelected: unticking a media here must not make it vanish or move.
+  // The set's order (gallery first, then the rest of what is saved) is the order they are shown in.
+  const ownIds = new Set([...selectedIds, ...savedIds]);
+  const freeIds = new Set((free.data?.data ?? []).map((media) => media.id));
+  // If the free list cannot be loaded, everything is offered rather than nothing.
+  const offeredIds = free.isError ? new Set(mediaList.map((media) => media.id)) : freeIds;
+  const visibleMedia = pickerVisibleMedia(mediaList, offeredIds, ownIds);
 
   const toggleSelect = (id: string) => {
     // Functional update: two quick clicks in a row must both count, not overwrite each other.
@@ -66,13 +80,13 @@ export default function MediaPickerModal({ onClose, onSelect, selectedIds }: Med
             <div className="flex items-center justify-center h-full">
               <Loader2 className="animate-spin text-muted-foreground" size={32} />
             </div>
-          ) : mediaList.length === 0 ? (
+          ) : visibleMedia.length === 0 ? (
             <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
               {t("no_media_found")}
             </div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-4 p-1">
-              {mediaList.map((media) => {
+              {visibleMedia.map((media) => {
                 const isSelected = currentSelected.includes(media.id);
                 return (
                   <div

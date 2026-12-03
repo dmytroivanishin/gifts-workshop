@@ -24,6 +24,8 @@ export interface QueryOptions extends PaginationOptions {
 
 export interface MediaQueryOptions extends PaginationOptions {
   search?: string;
+  // Only media no post holds.
+  unused?: boolean;
 }
 
 export interface TagQueryOptions extends PaginationOptions {

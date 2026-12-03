@@ -303,10 +303,11 @@ export const api = createApi({
        query: (hash) => `/media/by-hash?hash=${hash}`,
      }),
 
-     getMedia: builder.query<{ data: Media[] }, { search?: string } | void>({
+     getMedia: builder.query<{ data: Media[] }, { search?: string; unused?: boolean } | void>({
        query: (params) => {
          const urlParams = new URLSearchParams();
          if (params?.search) urlParams.append("search", params.search);
+         if (params?.unused) urlParams.append("unused", "true");
          const qs = urlParams.toString();
          return qs ? `/media?${qs}` : "/media";
        },

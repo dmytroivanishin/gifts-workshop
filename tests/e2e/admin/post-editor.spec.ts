@@ -4,6 +4,7 @@ import { createCategory, createCollection, createColor, createTag, createMedia }
 import { tinyPng, tinyPortraitPng } from "../../api/helpers/images";
 import { loginAsAdmin } from "../helpers/auth";
 import { comboboxTrigger, pickComboboxOption } from "../helpers/combobox";
+import { openNewPostEditor } from "../helpers/postEditor";
 
 const FILE_KEY = "e2e-post-editor";
 
@@ -69,7 +70,7 @@ test.describe("admin post editor: gallery reorder, crop modal, tag auto-suggest,
 
   test("full flow: fill form, auto-suggested tags follow the category, gallery drag reorder, crop, publish", async ({ page }) => {
     await loginAsAdmin(page);
-    await page.goto("/admin/posts/new");
+    createdPostId = await openNewPostEditor(page, admin);
 
     // --- Title ---
     await page.getByLabel("title").fill("E2E Editor Post");
@@ -113,7 +114,7 @@ test.describe("admin post editor: gallery reorder, crop modal, tag auto-suggest,
     const tileB = page.getByTestId(`media-tile-${mediaB.id}`);
 
     const tileOrderBefore = await page
-      .locator("div.grid.grid-cols-2.sm\\:grid-cols-4 [data-test-id^='media-tile-']")
+      .locator("[data-test-id^='media-tile-']")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-test-id")));
     expect(tileOrderBefore[0]).toBe(`media-tile-${mediaA.id}`);
     expect(tileOrderBefore[1]).toBe(`media-tile-${mediaB.id}`);
@@ -137,7 +138,7 @@ test.describe("admin post editor: gallery reorder, crop modal, tag auto-suggest,
     await page.mouse.up();
 
     const tileOrderAfter = await page
-      .locator("div.grid.grid-cols-2.sm\\:grid-cols-4 [data-test-id^='media-tile-']")
+      .locator("[data-test-id^='media-tile-']")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-test-id")));
     expect(tileOrderAfter[0]).toBe(`media-tile-${mediaB.id}`);
     expect(tileOrderAfter[1]).toBe(`media-tile-${mediaA.id}`);
@@ -163,12 +164,11 @@ test.describe("admin post editor: gallery reorder, crop modal, tag auto-suggest,
     await expect(cropArea).not.toBeVisible();
 
     // --- Publish ---
-    const createResponsePromise = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/posts") && res.request().method() === "POST"
+    const saveResponsePromise = page.waitForResponse(
+      (res) => res.url().includes(`/api/v1/posts/${createdPostId}`) && res.request().method() === "PUT"
     );
     await publishButton.click();
-    const createResponse = await createResponsePromise;
-    createdPostId = (await createResponse.json()).data.id;
+    expect((await saveResponsePromise).ok()).toBe(true);
     await page.waitForURL(/\/admin\/posts$/);
     // The dashboard renders both a desktop <table> and a "lg:hidden" mobile card list at once
     // (CSS-hidden, not removed from the DOM) — the title appears in both, so .first() avoids a
@@ -200,10 +200,11 @@ test.describe("admin post editor: gallery reorder, crop modal, tag auto-suggest,
     const tag1Name = `E2E Adhoc Tag1 ${Date.now()}`;
     const tag2Name = `E2E Adhoc Tag2 ${Date.now()}`;
     const createdAdhocIds: string[] = [];
+    let adhocPostId: string | undefined;
 
     try {
       await loginAsAdmin(page);
-      await page.goto("/admin/posts/new");
+      adhocPostId = await openNewPostEditor(page, admin);
 
       await page.getByLabel("title").fill("E2E Adhoc Tag Test Post");
       await pickComboboxOption(page, "collection", "E2E Editor Collection");
@@ -266,6 +267,7 @@ test.describe("admin post editor: gallery reorder, crop modal, tag auto-suggest,
         expect(catXData.tagsIds).not.toContain(id);
       }
     } finally {
+      if (adhocPostId) await admin.delete(`/api/v1/posts/${adhocPostId}`);
       for (const id of createdAdhocIds) {
         await admin.delete(`/api/v1/tags/${id}`).catch(() => {});
       }
