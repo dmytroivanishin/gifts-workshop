@@ -95,7 +95,9 @@ export class LocalFolderStorage implements MediaStorage {
     const signal = options?.signal;
     const target = this.resolvePath(key);
     const directory = path.dirname(target);
-    const temporary = path.join(directory, `.${path.basename(target)}.${randomBytes(6).toString("hex")}${TEMP_SUFFIX}`);
+    // Without the ignore comment the build reads this ".*.tmp" name as a file pattern and walks the whole
+    // project looking for it, then fails on the unreadable local database folder (.docker/db-data).
+    const temporary = path.join(/* turbopackIgnore: true */ directory, `.${path.basename(target)}.${randomBytes(6).toString("hex")}${TEMP_SUFFIX}`);
     // Outside the try: a refused path must not lead to any cleanup of a file named in that path.
     await this.assertInsideRoot(directory);
     await this.assertEnoughSpace();
