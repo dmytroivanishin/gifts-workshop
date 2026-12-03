@@ -7,7 +7,8 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { SortablePostRow } from "@/components/shared/SortablePostRow";
 import { Plus, Edit, Trash2, Eye, Loader2 } from "lucide-react";
-import { useGetPostsQuery, useDeletePostMutation, useBulkDeletePostsMutation, useCreatePlaceholderPostMutation, useReorderPostsMutation } from "@/store/api";
+import { api, useGetPostsQuery, useDeletePostMutation, useBulkDeletePostsMutation, useCreatePlaceholderPostMutation, useReorderPostsMutation } from "@/store/api";
+import type { AppDispatch } from "@/store";
 import { useRouter } from "next/navigation";
 import { useDispatch } from "react-redux";
 import { addNotification } from "@/store/slices/notificationSlice";
@@ -29,12 +30,23 @@ export default function AdminDashboard() {
   const [deleteTargetId, setDeleteTargetId] = useState("");
   const [rawSelectedIds, setRawSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
   const [createPlaceholderPost, { isLoading: isCreatingPlaceholder }] = useCreatePlaceholderPostMutation();
+  const hasCreatedPost = useRef(false);
+  // On leaving the page, not on creating: the new draft must not appear in the list the author is still on.
+  useEffect(
+    () => () => {
+      if (hasCreatedPost.current) dispatch(api.util.invalidateTags([{ type: "Post", id: "LIST" }]));
+    },
+    [dispatch]
+  );
   const handleCreatePost = async () => {
     try {
       const response = await createPlaceholderPost().unwrap();
+      hasCreatedPost.current = true;
+      // The editor opens straight from this response, with no second request and no spinner.
+      await dispatch(api.util.upsertQueryData("getPostById", response.data.id, response));
       router.push(`/admin/posts/${response.data.id}`);
     } catch {
       // The global notification middleware already shows the server's error (e.g. the draft limit).

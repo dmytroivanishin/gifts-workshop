@@ -47,6 +47,15 @@ test.describe("placeholder posts (Создать)", () => {
     expect(post.title).not.toHaveProperty("en");
   });
 
+  test("the creation response is what GET returns: the editor opens from it without a second request", async () => {
+    const createdPost = (await createPlaceholder()) as PostBody & Record<string, unknown>;
+    const loaded = await expectSuccess<Record<string, unknown>>(await admin.get(`/api/v1/posts/${createdPost.id}`));
+
+    for (const key of ["id", "slug", "status", "title", "description", "inStock", "price", "tags", "media", "collectionId", "categoryId", "posterId"]) {
+      expect(createdPost[key], key).toEqual(loaded.data[key]);
+    }
+  });
+
   test("a second placeholder is exactly one above the first (max + 1)", async () => {
     const first = await createPlaceholder();
     const second = await createPlaceholder();

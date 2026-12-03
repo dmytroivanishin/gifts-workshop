@@ -1,26 +1,25 @@
 import { describe, it, expect } from "vitest";
-import { coverAfterGalleryChange, savedMediaIds } from "@/app/admin/posts/[id]/postEditorMapping";
+import { coverFor, savedMediaIds } from "@/app/admin/posts/[id]/postEditorMapping";
 import type { PopulatedPost } from "@/types";
 
 const position = { x: 1, y: 2, zoom: 1.5 };
+const gallery = [
+  { mediaId: "a", url: "a" },
+  { mediaId: "b", url: "b", position },
+];
 
-describe("coverAfterGalleryChange", () => {
-  it("keeps the cover while it is still in the gallery", () => {
-    const gallery = [{ mediaId: "a", url: "a" }, { mediaId: "b", url: "b" }];
-    expect(coverAfterGalleryChange(gallery, "b")).toEqual({ keep: true });
+describe("coverFor", () => {
+  it("keeps the current cover while it is in the gallery", () => {
+    expect(coverFor(gallery, "b")?.mediaId).toBe("b");
   });
 
-  it("moves to the first media, with its crop, once the cover is gone", () => {
-    const gallery = [{ mediaId: "b", url: "b", position }];
-    expect(coverAfterGalleryChange(gallery, "a")).toEqual({ keep: false, coverId: "b", position });
+  it("takes the first photo, with its cropping, when the cover was removed or never chosen", () => {
+    expect(coverFor([gallery[1]], "a")).toBe(gallery[1]);
+    expect(coverFor(gallery, "")).toBe(gallery[0]);
   });
 
-  it("takes the first media when no cover was chosen", () => {
-    expect(coverAfterGalleryChange([{ mediaId: "a", url: "a" }], "")).toEqual({ keep: false, coverId: "a", position: null });
-  });
-
-  it("leaves no cover for an empty gallery", () => {
-    expect(coverAfterGalleryChange([], "a")).toEqual({ keep: false, coverId: "", position: null });
+  it("has no cover for an empty gallery", () => {
+    expect(coverFor([], "a")).toBeUndefined();
   });
 });
 

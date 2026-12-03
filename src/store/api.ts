@@ -107,7 +107,8 @@ export const api = createApi({
       forceRefetch({ currentArg, previousArg }) {
         return currentArg?.page !== previousArg?.page;
       },
-      providesTags: ["Post"],
+      // "LIST" lets the lists be refreshed without touching the single posts cached under the same type.
+      providesTags: ["Post", { type: "Post", id: "LIST" }],
     }),
     getPostById: builder.query<{ data: PopulatedPost }, string>({
       query: (id) => `/posts/${id}`,
@@ -118,7 +119,8 @@ export const api = createApi({
         url: "/posts/placeholder",
         method: "POST",
       }),
-      invalidatesTags: ["Post"],
+      // No invalidatesTags: the list is still on screen at this moment and would show the new draft
+      // before the editor opens. The posts page invalidates it when it is left.
     }),
     updatePost: builder.mutation<{ data: PopulatedPost }, { id: string } & any>({
       query: ({ id, ...body }) => ({

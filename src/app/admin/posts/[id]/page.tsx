@@ -7,7 +7,7 @@ import {
   postToFormValues,
   postToSelectedImages,
   buildTagOptions,
-  coverAfterGalleryChange,
+  coverFor,
   savedMediaIds,
 } from "./postEditorMapping";
 import { useState, useEffect, use } from "react";
@@ -221,10 +221,10 @@ export default function PostFormPage({ params }: PostFormPageProps) {
   }, [showCreateHeading, collections, categories, form]);
 
   const moveCoverIfRemoved = (gallery: SelectedMedia[]) => {
-    const cover = coverAfterGalleryChange(gallery, coverImage);
-    if (cover.keep) return;
-    setCoverImage(cover.coverId);
-    setCoverPosition(cover.position ?? null);
+    const cover = coverFor(gallery, coverImage);
+    if (cover?.mediaId === coverImage) return; // untouched, so its cropping stays
+    setCoverImage(cover?.mediaId ?? "");
+    setCoverPosition(cover?.position ?? null);
   };
 
   const handleMediaSelect = (mediaArray: { mediaId: string; url: string }[]) => {

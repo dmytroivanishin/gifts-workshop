@@ -66,15 +66,9 @@ export function savedMediaIds(post: PopulatedPost | undefined): string[] {
   return posterId ? [...new Set([...galleryIds, posterId])] : galleryIds;
 }
 
-// The cover is always one of the gallery's media. It stays while it is still there; once it is gone
-// (or was never chosen) the first media takes over, and an empty gallery has no cover.
-export function coverAfterGalleryChange(
-  gallery: readonly SelectedMedia[],
-  coverId: string
-): { keep: true } | { keep: false; coverId: string; position: SelectedMedia["position"] | null } {
-  if (gallery.some((image) => image.mediaId === coverId)) return { keep: true };
-  const first = gallery[0];
-  return { keep: false, coverId: first?.mediaId ?? "", position: first?.position ?? null };
+// The cover is always one of the gallery photos: the current one while it is there, otherwise the first.
+export function coverFor(gallery: readonly SelectedMedia[], coverId: string): SelectedMedia | undefined {
+  return gallery.find((image) => image.mediaId === coverId) ?? gallery[0];
 }
 
 // Tags the active category suggests go first and get a star; the rest follow alphabetically.
