@@ -1,6 +1,16 @@
-import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_FILE_BYTES } from "@/utils/uploadLimits";
+import {
+  ALLOWED_UPLOAD_MIME_TYPES,
+  MAX_PREPARED_PREVIEW_BYTES,
+  MAX_PREPARED_THUMBNAIL_BYTES,
+  MAX_UPLOAD_FILE_BYTES,
+} from "@/utils/uploadLimits";
+import { PREVIEW_MAX_PX, THUMBNAIL_MAX_PX } from "@/utils/mediaSizes";
+import { BaseError } from "@/common/errors/base";
+import { ImageError } from "@/common/errors/image";
+import { logger } from "@/modules/logger";
+import type { ProcessedImageResult } from "@/interfaces/storage";
 import { IMediaRepository, IPostRepository, MediaQueryOptions } from "@/interfaces/repositories";
-import { IMediaService } from "@/interfaces/services";
+import { IMediaService, type PreparedUpload } from "@/interfaces/services";
 import { Media, PaginatedResult } from "@/types";
 import { randomUUID, createHash } from "crypto";
 import { paginate } from "./pagination";
@@ -34,6 +44,21 @@ function duplicateMediaError(existing: Media): ConflictError {
       { field: "existingMediaName", message: existing.displayName },
     ]
   );
+}
+
+// A refused file is expected (warn); anything else is a fault on our side (error), with the step it happened in.
+function logUploadFailure(error: unknown, stage: string, fileInfo: { fileName: string; fileSize: number }): void {
+  if (error instanceof BaseError && error.statusCode < 500) {
+    logger.warn("Upload refused", { code: "UPLOAD_REJECTED", reason: error.errorCode, detail: error.message, stage, ...fileInfo });
+    return;
+  }
+  logger.error("Upload failed. Nothing was left stored.", {
+    code: "UPLOAD_FAILED",
+    stage,
+    ...fileInfo,
+    reason: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
 }
 
 export class MediaService implements IMediaService {
@@ -77,6 +102,11 @@ export class MediaService implements IMediaService {
     // contentHash is optional so this method still works for any caller that doesn't already have
     // one computed (uploadMedia below always passes it, to avoid hashing the buffer twice).
     const processed = await storageService.uploadImage(buffer, signal);
+    return this.saveStored(processed, userId, contentHash ?? createHash("sha256").update(buffer).digest("hex"), signal);
+  }
+
+  // The row for two files that are already on disk. If no row gets written, the files go.
+  private async saveStored(processed: ProcessedImageResult, userId: string, contentHash: string, signal?: AbortSignal): Promise<Media> {
     if (signal?.aborted) {
       // The client left after the files were stored: they go, and no row is written for them.
       await storageService.deleteImage(processed.originalUrl, processed.thumbnailUrl);
@@ -92,7 +122,7 @@ export class MediaService implements IMediaService {
       height: processed.height,
       orientation: processed.orientation,
       userId: userId,
-      contentHash: contentHash ?? createHash("sha256").update(buffer).digest("hex"),
+      contentHash,
     };
 
     try {
@@ -151,15 +181,62 @@ export class MediaService implements IMediaService {
       throw error;
     }
 
-    if (signal?.aborted) {
-      // Saved, but the client left before the answer could be sent: the row and its files go together.
-      // Row first, as deleteMedia does: a crash in between leaves files with no row, which reconcile finds.
-      const storedUrls = [media.originalUrl, media.thumbnailUrl];
-      await this.mediaRepo.delete(media.id);
-      await storageService.deleteImage(media.originalUrl, media.thumbnailUrl);
-      throw abortedUploadError("after-save", { ...fileInfo, rowId: media.id, storedUrls });
+    await this.discardIfAborted(media, fileInfo, signal);
+    return media;
+  }
+
+  // Saved, but the client left before the answer could be sent: the row and its files go together.
+  // Row first, as deleteMedia does: a crash in between leaves files with no row, which reconcile finds.
+  private async discardIfAborted(media: Media, fileInfo: { fileName: string; fileSize: number }, signal?: AbortSignal): Promise<void> {
+    if (!signal?.aborted) return;
+    const storedUrls = [media.originalUrl, media.thumbnailUrl];
+    await this.mediaRepo.delete(media.id);
+    await storageService.deleteImage(media.originalUrl, media.thumbnailUrl);
+    throw abortedUploadError("after-save", { ...fileInfo, rowId: media.id, storedUrls });
+  }
+
+  // v2: both copies arrive already resized, so they are only checked and stored. Same guarantees as
+  // uploadMedia: files and row both exist or neither does. `contentHash` is the sha256 of the original
+  // photo, the same value v1 computes, so duplicates are recognised across both.
+  async uploadPreparedMedia(upload: PreparedUpload, userId: string, signal?: AbortSignal): Promise<Media> {
+    const { preview, thumbnail, fileName } = upload;
+    const fileInfo = { fileName, fileSize: preview.size + thumbnail.size };
+    let stage = "checking";
+    let media: Media;
+    try {
+      if (preview.size > MAX_PREPARED_PREVIEW_BYTES || thumbnail.size > MAX_PREPARED_THUMBNAIL_BYTES) {
+        throw new ConflictError(`File ${fileName} is too large.`, "FILE_TOO_LARGE");
+      }
+      const previewBuffer = Buffer.from(await preview.arrayBuffer());
+      const thumbnailBuffer = Buffer.from(await thumbnail.arrayBuffer());
+      if (signal?.aborted) throw new ClientAbortedError("before-processing");
+
+      // Without the original's hash the preview is hashed, so a repeat from the same browser is still caught.
+      const contentHash = upload.contentHash ?? createHash("sha256").update(previewBuffer).digest("hex");
+      const existing = await this.mediaRepo.findByContentHash(contentHash);
+      if (existing) throw duplicateMediaError(existing);
+
+      const size = await storageService.inspectPrepared(previewBuffer, PREVIEW_MAX_PX, "preview");
+      const small = await storageService.inspectPrepared(thumbnailBuffer, THUMBNAIL_MAX_PX, "thumbnail");
+      // One pixel of rounding is normal when a side is scaled down; more means two different pictures.
+      if (small.width > size.width || Math.abs((small.width * size.height) / size.width - small.height) > 1.5) {
+        throw new ImageError("IMAGE_PROCESSING_FAILED", "The thumbnail does not match the picture.", [
+          { field: "thumbnail", message: `${small.width}x${small.height} against ${size.width}x${size.height}` },
+        ]);
+      }
+
+      stage = "writing-files";
+      const stored = await storageService.storePrepared(previewBuffer, thumbnailBuffer, size, signal);
+      stage = "saving-row";
+      media = await this.saveStored(stored, userId, contentHash, signal);
+    } catch (error) {
+      if (error instanceof ClientAbortedError) throw abortedUploadError(error.stage, fileInfo);
+      if (signal?.aborted) throw abortedUploadError("storing", fileInfo);
+      logUploadFailure(error, stage, fileInfo);
+      throw error;
     }
 
+    await this.discardIfAborted(media, fileInfo, signal);
     return media;
   }
 

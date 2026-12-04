@@ -3130,5 +3130,35 @@
     },
     "area": "admin",
     "code": "MEDIA_CHANGED"
+  },
+  {
+    "id": "a24a1c8a-7bf0-4c95-84fd-8485c0e667a2",
+    "content": {"ru": "Неподдерживаемый формат изображения", "en": "Unsupported image format"},
+    "area": "admin",
+    "code": "UNSUPPORTED_IMAGE_FORMAT"
+  },
+  {
+    "id": "38db6b4d-4860-4706-b7dc-61fb4795cadd",
+    "content": {"ru": "Не удалось прочитать изображение", "en": "The image could not be read"},
+    "area": "admin",
+    "code": "IMAGE_UNREADABLE"
+  },
+  {
+    "id": "2d49634e-e8c4-4e24-b349-188f7405e098",
+    "content": {"ru": "Слишком большое изображение", "en": "The image is too large"},
+    "area": "admin",
+    "code": "IMAGE_TOO_MANY_PIXELS"
+  },
+  {
+    "id": "c3a51f6c-a17c-4f23-9e6e-f318d6e73f38",
+    "content": {"ru": "Не удалось обработать фото", "en": "The photo could not be processed"},
+    "area": "admin",
+    "code": "IMAGE_PROCESSING_FAILED"
+  },
+  {
+    "id": "355b3411-e34d-4c3d-bd65-167abb24c477",
+    "content": {"ru": "PNG или JPG до", "en": "PNG or JPG up to"},
+    "area": "admin",
+    "code": "media_limits_v2"
   }
 ]

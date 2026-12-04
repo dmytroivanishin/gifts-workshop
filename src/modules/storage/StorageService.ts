@@ -1,10 +1,19 @@
-import sharp from 'sharp';
+import sharp, { type Metadata } from 'sharp';
 import { generateMediaName, generateStorageSuffix } from "@/utils/mediaName";
 import { logger } from "@/modules/logger";
 import { createConcurrencyLimit } from "@/utils/concurrencyLimit";
 import { createDeadline } from "@/utils/deadline";
 import { ValidationError } from "@/common/errors/validation";
 import { ClientAbortedError } from "@/common/errors/clientAborted";
+import { ImageError, type ImageErrorCode } from "@/common/errors/image";
+import {
+  MAX_INPUT_PIXELS,
+  PREVIEW_JPEG_QUALITY,
+  PREVIEW_MAX_PX,
+  THUMBNAIL_JPEG_QUALITY,
+  THUMBNAIL_MAX_PX,
+  THUMBNAIL_SHARPEN_SIGMA,
+} from "@/utils/mediaSizes";
 import { LocalFolderStorage } from "@/modules/storage/localFolderStorage";
 import { rotateJpeg, type RotateDirection } from "@/utils/jpegOrientation";
 import type { ProcessedImageResult } from "@/interfaces/storage";
@@ -23,18 +32,6 @@ const publicBaseUrl = mediaPublicBaseUrl;
 // A write that takes longer than this is abandoned: a stalled disk must not hold an upload (and its memory) forever.
 const WRITE_TIMEOUT_MS = 30_000;
 
-// Optional, server-only sizing knobs (not NEXT_PUBLIC_* — sharp resizes on the server, nothing here
-// reaches the browser bundle). Defaults match the values this pipeline has always used; override to
-// experiment without a code change. Changing these only affects new uploads — existing media rows
-// keep their already-stored, already-sized URLs.
-const THUMBNAIL_MAX_PX = Number(process.env.MEDIA_THUMBNAIL_MAX_PX) || 320;
-const PREVIEW_MAX_PX = Number(process.env.MEDIA_PREVIEW_MAX_PX) || 1000;
-const THUMBNAIL_SHARPEN_SIGMA = 0.5;
-
-// A small file can decode into a huge bitmap (a "decompression bomb"): the 10 MB size cap does not bound
-// memory, the pixel count does. 40 MP covers any phone camera.
-const MAX_INPUT_PIXELS = 40_000_000;
-
 // At most two images are decoded at once. A 40 MP photo takes roughly 160 MB as a raw bitmap, so the
 // number of parallel decodes sets the peak memory of the process; extra uploads wait their turn.
 const runSharpJob = createConcurrencyLimit(2);
@@ -42,6 +39,11 @@ const runSharpJob = createConcurrencyLimit(2);
 // Formats sharp can decode for this pipeline. "heif" covers both HEIC (iPhone) and AVIF.
 const ACCEPTED_INPUT_FORMATS: ReadonlySet<string> = new Set(["jpeg", "png", "gif", "webp", "heif"]);
 const WHITE_BACKGROUND = { r: 255, g: 255, b: 255 } as const;
+
+export interface ImageSize {
+  width: number;
+  height: number;
+}
 
 export class StorageService {
   /**
@@ -77,21 +79,6 @@ export class StorageService {
         { field: "file", message: `At most ${MAX_INPUT_PIXELS / 1_000_000} megapixels are allowed.` },
       ]);
     }
-    const ext = '.jpg';
-
-    // <display-name>-<timestamp>-<suffix>/preview.jpg and .../thumb.jpg — grouped per upload,
-    // with standard file names inside. The display name (not the original filename, which could
-    // be anything, including non-Latin text that a plain ASCII sanitizer would reduce to nothing
-    // useful) is persisted as-is on the media row (media.displayName) and is the admin media
-    // grid's readable label; the timestamp plus the random suffix are only a collision-safety
-    // margin and are never shown anywhere.
-    const displayName = generateMediaName();
-    const timestamp = Date.now();
-    const suffix = generateStorageSuffix();
-    const folderName = `${displayName}-${timestamp}-${suffix}`;
-    const uniqueOriginalName = `${folderName}/preview${ext}`;
-    const uniqueThumbnailName = `${folderName}/thumb${ext}`;
-
     // Process Preview (Max PREVIEW_MAX_PX x PREVIEW_MAX_PX)
     // autoOrient applies the camera's "turn me" note to the pixels: the note itself is not kept on re-encode.
     const originalPipeline = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
@@ -103,10 +90,10 @@ export class StorageService {
         withoutEnlargement: true // Doesn't scale up if smaller than the max
       })
       .flatten({ background: WHITE_BACKGROUND })
-      .jpeg({ quality: 80, progressive: true });
+      .jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true });
 
     // Process Thumbnail (Max THUMBNAIL_MAX_PX x THUMBNAIL_MAX_PX)
-    const thumbnailPipeline = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+    const thumbnailResize = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
       .autoOrient()
       .resize({
         width: THUMBNAIL_MAX_PX,
@@ -114,11 +101,11 @@ export class StorageService {
         fit: 'inside',
         withoutEnlargement: true
       })
-      .flatten({ background: WHITE_BACKGROUND })
-      // Light unsharp mask after downscaling: small thumbnails look soft on high-density screens
-      // otherwise. Tune sigma here (0.5–1.0 is the usable range); no size or quality change.
-      .sharpen({ sigma: THUMBNAIL_SHARPEN_SIGMA })
-      .jpeg({ quality: 90, progressive: true });
+      .flatten({ background: WHITE_BACKGROUND });
+    // Light unsharp mask after downscaling: small thumbnails look soft on high-density screens otherwise.
+    // 0 switches it off (sharp itself refuses a zero radius).
+    const thumbnailPipeline = (THUMBNAIL_SHARPEN_SIGMA > 0 ? thumbnailResize.sharpen({ sigma: THUMBNAIL_SHARPEN_SIGMA }) : thumbnailResize)
+      .jpeg({ quality: THUMBNAIL_JPEG_QUALITY, progressive: true });
 
     // Only the decode-and-encode step holds whole bitmaps in memory, so it is the part that takes a slot.
     // The write to the media folder below is disk I/O and does not wait behind it.
@@ -133,6 +120,63 @@ export class StorageService {
         finalHeight: processedMetadata.height || 0,
       };
     });
+    return this.writePair(originalBuffer, thumbnailBuffer, finalWidth, finalHeight, signal);
+  }
+
+  /**
+   * Checks a copy the browser has already resized. Only the header is read: nothing is decoded, so no
+   * bitmap is ever held in memory.
+   */
+  async inspectPrepared(buffer: Buffer, maxSide: number, field: "preview" | "thumbnail"): Promise<ImageSize> {
+    const refuse = (code: ImageErrorCode, reason: string): ImageError => new ImageError(code, reason, [{ field, message: reason }]);
+    let metadata: Metadata;
+    try {
+      metadata = await sharp(buffer).metadata();
+    } catch {
+      throw refuse("IMAGE_UNREADABLE", "The file is not a readable image.");
+    }
+    if (metadata.format !== "jpeg") throw refuse("UNSUPPORTED_IMAGE_FORMAT", `Expected JPG, got ${metadata.format ?? "unknown"}.`);
+    const { width, height } = metadata;
+    // A JPEG ends with the FF D9 marker; without it the file was cut short, which the header cannot show.
+    if (!width || !height || buffer.at(-2) !== 0xff || buffer.at(-1) !== 0xd9) {
+      throw refuse("IMAGE_UNREADABLE", "The image is incomplete.");
+    }
+    if (Math.max(width, height) > maxSide) {
+      throw refuse("IMAGE_TOO_MANY_PIXELS", `The long side may be at most ${maxSide} px, got ${Math.max(width, height)}.`);
+    }
+    // Rotation, width and height are stored as the pixels are, so a prepared file may not ask to be turned.
+    if (metadata.orientation && metadata.orientation !== 1) {
+      throw refuse("IMAGE_PROCESSING_FAILED", "The picture was not turned upright before sending.");
+    }
+    return { width, height };
+  }
+
+  // Stores two copies that need no processing.
+  async storePrepared(preview: Buffer, thumbnail: Buffer, size: ImageSize, signal?: AbortSignal): Promise<ProcessedImageResult> {
+    return this.writePair(preview, thumbnail, size.width, size.height, signal);
+  }
+
+  // `signal` aborts when the client disconnects. Both files end up stored, or neither.
+  private async writePair(
+    originalBuffer: Buffer,
+    thumbnailBuffer: Buffer,
+    finalWidth: number,
+    finalHeight: number,
+    signal?: AbortSignal
+  ): Promise<ProcessedImageResult> {
+    const ext = '.jpg';
+
+    // <display-name>-<timestamp>-<suffix>/preview.jpg and .../thumb.jpg — grouped per upload,
+    // with standard file names inside. The display name (not the original filename, which could
+    // be anything, including non-Latin text that a plain ASCII sanitizer would reduce to nothing
+    // useful) is persisted as-is on the media row (media.displayName) and is the admin media
+    // grid's readable label; the timestamp plus the random suffix are only a collision-safety
+    // margin and are never shown anywhere.
+    const displayName = generateMediaName();
+    const folderName = `${displayName}-${Date.now()}-${generateStorageSuffix()}`;
+    const uniqueOriginalName = `${folderName}/preview${ext}`;
+    const uniqueThumbnailName = `${folderName}/thumb${ext}`;
+
     const orientation = finalWidth >= finalHeight ? 'Landscape' : 'Portrait';
 
     // Write both files to the media folder. They share one time limit, and stop early if the client leaves.

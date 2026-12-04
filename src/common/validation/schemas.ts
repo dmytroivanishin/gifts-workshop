@@ -34,6 +34,14 @@ export const localizedStringSchema = z.record(
 // endpoint deletes the whole batch in one query.
 export const bulkIdsSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) });
 
+export const preparedUploadSchema = z.object({
+  preview: z.instanceof(File, { message: "preview file is required" }),
+  thumbnail: z.instanceof(File, { message: "thumbnail file is required" }),
+  // Absent when the browser cannot hash (a plain-http address).
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/, "error_invalid_hash").optional(),
+  fileName: z.string().min(1).max(255),
+});
+
 export const rotateMediaSchema = z.object({ direction: z.enum(["left", "right"]) });
 
 export const slugSchema = z

@@ -32,7 +32,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via t
     // body gives us the real row id to locate its card by afterward.
     const [uploadResponse] = await Promise.all([
       page.waitForResponse(
-        (res) => res.url().includes("/api/v1/media") && res.request().method() === "POST" && res.ok()
+        (res) => res.url().includes("/api/v2/media") && res.request().method() === "POST" && res.ok()
       ),
       page.locator('input[type="file"]').setInputFiles([
         { name: validName, mimeType: "image/png", buffer: await tinyPng() },
@@ -79,7 +79,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via t
     // POST response instead of matching by name.
     const uploadedIds: Promise<string>[] = [];
     page.on("response", (res) => {
-      if (res.url().includes("/api/v1/media") && res.request().method() === "POST" && res.ok()) {
+      if (res.url().includes("/api/v2/media") && res.request().method() === "POST" && res.ok()) {
         uploadedIds.push(res.json().then((body) => body.data.id as string));
       }
     });
@@ -119,7 +119,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via t
 
     const [uploadResponse] = await Promise.all([
       page.waitForResponse(
-        (res) => res.url().includes("/api/v1/media") && res.request().method() === "POST" && res.ok()
+        (res) => res.url().includes("/api/v2/media") && res.request().method() === "POST" && res.ok()
       ),
       page.locator('input[type="file"]').setInputFiles({
         name: `e2e-media-search-${Date.now()}.png`,
@@ -164,7 +164,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via t
       for (let i = 0; i < 2; i++) {
         const [uploadResponse] = await Promise.all([
           page.waitForResponse(
-            (res) => res.url().includes("/api/v1/media") && res.request().method() === "POST" && res.ok()
+            (res) => res.url().includes("/api/v2/media") && res.request().method() === "POST" && res.ok()
           ),
           page.locator('input[type="file"]').setInputFiles({
             name: `e2e-media-bulk-${Date.now()}-${i}.png`,
@@ -233,7 +233,7 @@ test.describe("admin media: real file upload, failed-filename list, delete via t
 
     const [firstUploadResponse] = await Promise.all([
       page.waitForResponse(
-        (res) => res.url().includes("/api/v1/media") && res.request().method() === "POST" && res.ok()
+        (res) => res.url().includes("/api/v2/media") && res.request().method() === "POST" && res.ok()
       ),
       page.locator('input[type="file"]').setInputFiles({
         name: `e2e-media-dup-original-${Date.now()}.png`,

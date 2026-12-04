@@ -1,7 +1,7 @@
 export type { ICategoryService } from "./category";
 export type { ICollectionService } from "./collection";
 export type { IColorService } from "./color";
-export type { IMediaService } from "./media";
+export type { IMediaService, PreparedUpload } from "./media";
 export type { IPageService } from "./page";
 export type { ITagService } from "./tag";
 export type { IUserService } from "./user";

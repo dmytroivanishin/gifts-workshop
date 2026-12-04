@@ -71,6 +71,7 @@ describe("resolveRateLimitRule", () => {
   it("limits the public comment form, uploads and other writes with their own rules", () => {
     expect(resolveRateLimitRule("POST", "/api/v1/posts/abc-123/comments", false)).toBe(RATE_LIMITS.comment);
     expect(resolveRateLimitRule("POST", "/api/v1/media", true)).toBe(RATE_LIMITS.upload);
+    expect(resolveRateLimitRule("POST", "/api/v2/media", true)).toBe(RATE_LIMITS.upload);
     expect(resolveRateLimitRule("PUT", "/api/v1/categories/reorder", true)).toBe(RATE_LIMITS.adminWrite);
     expect(resolveRateLimitRule("DELETE", "/api/v1/tags/1", true)).toBe(RATE_LIMITS.adminWrite);
   });

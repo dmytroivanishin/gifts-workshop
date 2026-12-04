@@ -3,14 +3,32 @@ import { sendSuccess, withErrorHandling } from "@/utils/apiResponse";
 import { IMediaService } from "@/interfaces/services";
 import { NotFoundError } from "@/common/errors/notFound";
 import { validateRequest, parseJsonBody } from "@/utils/validateRequest";
-import { mediaSchema, bulkIdsSchema, rotateMediaSchema } from "@/common/validation/schemas";
+import { mediaSchema, bulkIdsSchema, rotateMediaSchema, preparedUploadSchema } from "@/common/validation/schemas";
 import { getUserId } from "@/utils/auth";
 import { ValidationError } from "@/common/errors/validation";
 import { UnauthorizedError } from "@/common/errors/unauthorized";
 import { ConflictError } from "@/common/errors/conflict";
-import { MAX_UPLOAD_BODY_BYTES } from "@/utils/uploadLimits";
+import { MAX_PREPARED_BODY_BYTES, MAX_UPLOAD_BODY_BYTES } from "@/utils/uploadLimits";
 import { abortedUploadError, isClientDisconnect } from "@/utils/uploadAbort";
 import { getPaginationParams, getSearchParam } from "@/utils/paginationUtils";
+
+async function readUploadForm(request: Request, maxBytes: number): Promise<FormData> {
+  // Checked from the header before the body is read: a body over the proxy cap arrives cut, and parsing it
+  // would fail with a generic 500 instead of this answer.
+  const declaredBytes = Number(request.headers.get("content-length") ?? 0);
+  if (declaredBytes > maxBytes) {
+    throw new ConflictError("File is too large.", "FILE_TOO_LARGE");
+  }
+  try {
+    return await request.formData();
+  } catch (error) {
+    // The body is cut short when the client leaves mid-upload; nothing has been stored yet, so only log it.
+    if (request.signal.aborted || isClientDisconnect(error)) {
+      throw abortedUploadError("reading-body", { contentLength: declaredBytes });
+    }
+    throw error;
+  }
+}
 
 export class MediaController {
   constructor(private mediaService: IMediaService) {}
@@ -49,22 +67,7 @@ export class MediaController {
     // Check if it's FormData (multipart/form-data)
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("multipart/form-data")) {
-      // Checked from the header before the body is read: a body over the proxy cap arrives cut, and parsing it
-      // would fail with a generic 500 instead of this answer.
-      const declaredBytes = Number(request.headers.get("content-length") ?? 0);
-      if (declaredBytes > MAX_UPLOAD_BODY_BYTES) {
-        throw new ConflictError("File is too large.", "FILE_TOO_LARGE");
-      }
-      let formData: FormData;
-      try {
-        formData = await request.formData();
-      } catch (error) {
-        // The body is cut short when the client leaves mid-upload; nothing has been stored yet, so only log it.
-        if (request.signal.aborted || isClientDisconnect(error)) {
-          throw abortedUploadError("reading-body", { contentLength: declaredBytes });
-        }
-        throw error;
-      }
+      const formData = await readUploadForm(request, MAX_UPLOAD_BODY_BYTES);
       const file = formData.get("file") as File | null;
 
       const userId = await getUserId();
@@ -88,6 +91,27 @@ export class MediaController {
       const media = await this.mediaService.saveMedia({ ...body, userId });
       return sendSuccess(media);
     }
+  });
+
+  // v2: the browser sends the preview and the thumbnail it has made, and the hash of the original photo.
+  savePreparedMedia = withErrorHandling(async (request: Request) => {
+    if (!(request.headers.get("content-type") || "").includes("multipart/form-data")) {
+      throw new ValidationError("Expected a multipart/form-data body", [{ field: "body", message: "multipart required" }]);
+    }
+    const formData = await readUploadForm(request, MAX_PREPARED_BODY_BYTES);
+    const upload = await validateRequest(preparedUploadSchema, {
+      preview: formData.get("preview"),
+      thumbnail: formData.get("thumbnail"),
+      contentHash: formData.get("contentHash") ?? undefined,
+      fileName: formData.get("fileName"),
+    });
+
+    const userId = await getUserId();
+    if (!userId) {
+      throw new UnauthorizedError("Unauthorized");
+    }
+    const savedMedia = await this.mediaService.uploadPreparedMedia(upload, userId, request.signal);
+    return sendSuccess(savedMedia);
   });
 
   deleteMedia = withErrorHandling(async (request: Request, id: string) => {

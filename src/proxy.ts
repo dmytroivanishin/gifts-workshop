@@ -4,7 +4,7 @@ import { verifyAdminToken } from "@/utils/jwt";
 import { UnauthorizedError } from "@/common/errors/unauthorized";
 import { TooManyRequestsError } from "@/common/errors/tooManyRequests";
 import { applyContentSecurityPolicy } from "@/utils/securityHeaders";
-import { PUBLIC_COMMENT_POST, checkRateLimit, getClientKey, resolveRateLimitRule } from "@/utils/rateLimit";
+import { API_PATH, PUBLIC_COMMENT_POST, checkRateLimit, getClientKey, resolveRateLimitRule } from "@/utils/rateLimit";
 
 const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
 
@@ -25,7 +25,7 @@ async function handleRequest(request: NextRequest): Promise<NextResponse> {
   }
 
   // 2. Protect Backend API Mutation Routes
-  if (pathname.startsWith("/api/v1/")) {
+  if (API_PATH.test(pathname)) {
     // Admin reads skip the public-read limit; the token is checked again below where it matters.
     const accessToken = request.cookies.get("accessToken")?.value;
     const isAdmin = accessToken ? (await verifyAdminToken(accessToken)) !== null : false;
@@ -55,7 +55,7 @@ async function handleRequest(request: NextRequest): Promise<NextResponse> {
     // These resources hold admin-only data, so even GET needs a token; every other GET stays public.
     // media is here too: the admin media library is its only consumer, and it must not leak files
     // belonging to unpublished posts the way GET /posts already hides them from anonymous readers.
-    const isAdminOnlyResource = /^\/api\/v1\/(users|admin|media)(\/|$)/.test(pathname);
+    const isAdminOnlyResource = /^\/api\/v[12]\/(users|admin|media)(\/|$)/.test(pathname);
 
     if (isAdminOnlyResource || MUTATING_METHODS.includes(method)) {
       const token = request.cookies.get("accessToken")?.value;

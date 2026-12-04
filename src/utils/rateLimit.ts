@@ -34,14 +34,16 @@ export const RATE_LIMITS = {
 } as const satisfies Record<string, RateLimitRule>;
 
 export const PUBLIC_COMMENT_POST = /^\/api\/v1\/posts\/[a-zA-Z0-9_-]+\/comments$/;
-const MEDIA_UPLOAD = /^\/api\/v1\/media\/?$/;
+const MEDIA_UPLOAD = /^\/api\/v[12]\/media\/?$/;
+// Every API version proxy.ts guards and limits. v2 holds only the prepared-media upload.
+export const API_PATH = /^\/api\/v[12]\//;
 const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
 
 // Which limit (if any) applies to a request. Only the routes that are public or expensive: login, the
 // anonymous comment form, uploads, every authenticated write, and reads by anyone who is not an admin
 // (an admin's own screens load many lists at once and are covered by the token check instead).
 export function resolveRateLimitRule(method: string, pathname: string, isAdmin: boolean): RateLimitRule | undefined {
-  if (!pathname.startsWith("/api/v1/")) return undefined;
+  if (!API_PATH.test(pathname)) return undefined;
   if (pathname.startsWith("/api/v1/auth/")) return RATE_LIMITS.auth;
   if (method === "POST" && PUBLIC_COMMENT_POST.test(pathname)) return RATE_LIMITS.comment;
   if (method === "POST" && MEDIA_UPLOAD.test(pathname)) return RATE_LIMITS.upload;

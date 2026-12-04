@@ -2,7 +2,9 @@
 
 import { cn } from "@/utils/cn";
 import { useRef, useState } from "react";
-import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_FILE_BYTES } from "@/utils/uploadLimits";
+import { MAX_UPLOAD_FILE_BYTES } from "@/utils/uploadLimits";
+import { prepareImage, type PreparedImage } from "@/utils/prepareImage";
+import { ImageError } from "@/common/errors/image";
 import { Upload, Trash2, Loader2, AlertTriangle, Copy, X, ZoomIn, RotateCcw, RotateCw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "@/i18n";
@@ -34,6 +36,8 @@ interface UploadIssue {
   fileName: string;
   kind: "duplicate" | "failed";
   existingMediaName?: string;
+  // Translation key of why it failed; the same codes whether the browser or the server refused.
+  reasonKey?: string;
 }
 
 interface MediaItem {
@@ -53,8 +57,11 @@ const MAX_FILES_PER_UPLOAD = Number(process.env.NEXT_PUBLIC_MAX_FILES_PER_UPLOAD
 // One file's request is abandoned after this long, so a stalled mobile connection cannot freeze the whole batch.
 const UPLOAD_TIMEOUT_MS = 30_000;
 
-// Same bytes the server hashes (sha256 over the raw upload), so the two values match for an identical file.
-// Returns null when crypto.subtle is unavailable (plain-http LAN): the server's own check still catches duplicates.
+// Types the picker reports for what is accepted. An empty type is let through: the first bytes decide.
+const ACCEPTED_TYPES: readonly string[] = ["", "image/jpeg", "image/jpg", "image/png"];
+
+// sha256 of the original photo: the identity used to recognise a repeat upload.
+// Returns null when crypto.subtle is unavailable (plain-http LAN): the server then hashes the prepared preview.
 async function sha256Hex(file: File): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null;
   try {
@@ -197,17 +204,20 @@ export default function AdminMedia() {
     // Checked here, before anything is sent: an unsupported type is named right away. An empty type is let
     // through (some Android pickers do not report one for HEIC); the server decodes the bytes either way.
     const allFiles = Array.from(files);
-    const isSupportedType = (file: File) => file.type === "" || ALLOWED_UPLOAD_MIME_TYPES.includes(file.type);
+    const isSupportedType = (file: File) => ACCEPTED_TYPES.includes(file.type);
     const unsupported = allFiles.filter((file) => !isSupportedType(file));
     const supported = allFiles.filter(isSupportedType);
     const oversized = supported.filter((file) => file.size > MAX_UPLOAD_FILE_BYTES);
     const acceptedFiles = supported.filter((file) => file.size <= MAX_UPLOAD_FILE_BYTES);
-    setUploadIssues([...unsupported, ...oversized].map((file) => ({ fileName: file.name, kind: 'failed' as const })));
+    setUploadIssues([
+      ...unsupported.map((file) => ({ fileName: file.name, kind: 'failed' as const, reasonKey: 'UNSUPPORTED_IMAGE_FORMAT' })),
+      ...oversized.map((file) => ({ fileName: file.name, kind: 'failed' as const, reasonKey: 'FILE_TOO_LARGE' })),
+    ]);
     if (unsupported.length > 0) {
-      dispatch(addNotification({ type: 'error', messageKey: 'VALIDATION_ERROR', details: unsupported.map((file) => file.name).join(', ') }));
+      dispatch(addNotification({ type: 'error', messageKey: 'UNSUPPORTED_IMAGE_FORMAT', subject: unsupported.map((file) => file.name).join(', ') }));
     }
     if (oversized.length > 0) {
-      dispatch(addNotification({ type: 'error', messageKey: 'FILE_TOO_LARGE', details: oversized.map((file) => file.name).join(', ') }));
+      dispatch(addNotification({ type: 'error', messageKey: 'FILE_TOO_LARGE', subject: oversized.map((file) => file.name).join(', ') }));
     }
     if (acceptedFiles.length === 0) return;
 
@@ -239,8 +249,25 @@ export default function AdminMedia() {
           }
         }
 
+        let prepared: PreparedImage;
+        try {
+          prepared = await prepareImage(file);
+        } catch (error: unknown) {
+          const reasonKey = error instanceof ImageError ? error.errorCode : 'IMAGE_PROCESSING_FAILED';
+          // A refused picture is expected, not a fault of the page.
+          console.warn("Failed to prepare the image", file.name, error instanceof ImageError ? error.serialize() : error);
+          setUploadIssues(prev => [...prev, { fileName: file.name, kind: 'failed', reasonKey }]);
+          dispatch(addNotification({ type: 'error', messageKey: reasonKey, subject: file.name }));
+          continue;
+        }
+        // Leaving may have been confirmed while the picture was being prepared.
+        if (cancelUploadRef.current) break;
+
         const formData = new FormData();
-        formData.append("file", file);
+        formData.append("preview", prepared.preview, "preview.jpg");
+        formData.append("thumbnail", prepared.thumbnail, "thumb.jpg");
+        formData.append("fileName", file.name.slice(-255));
+        if (hash) formData.append("contentHash", hash);
         const request = uploadMedia(formData);
         const timer = setTimeout(() => request.abort(), UPLOAD_TIMEOUT_MS);
 
@@ -261,14 +288,15 @@ export default function AdminMedia() {
             setUploadIssues(prev => [...prev, { fileName: acceptedFiles[index].name, kind: 'duplicate', existingMediaName }]);
             dispatch(addNotification({ type: 'error', messageKey: 'DUPLICATE_MEDIA', subject: file.name }));
           } else {
-            setUploadIssues(prev => [...prev, { fileName: file.name, kind: 'failed' }]);
             // RTK Query reports a request that never got an HTTP answer with a string status (FETCH_ERROR,
             // TIMEOUT_ERROR, ...); an HTTP answer carries its numeric status.
             const connectionLost = typeof rejection?.status === 'string';
             const serverMessageKey = errorCode && t(errorCode) !== errorCode ? errorCode : 'upload_server_error';
+            const reasonKey = connectionLost ? 'upload_connection_lost' : serverMessageKey;
+            setUploadIssues(prev => [...prev, { fileName: file.name, kind: 'failed', reasonKey }]);
             dispatch(addNotification({
               type: 'error',
-              messageKey: connectionLost ? 'upload_connection_lost' : serverMessageKey,
+              messageKey: reasonKey,
               subject: file.name,
             }));
           }
@@ -332,7 +360,7 @@ export default function AdminMedia() {
         </div>
         <div className="text-center space-y-1">
           <p className="text-sm font-semibold text-muted-foreground">{t("drag_drop_files")}</p>
-          <p className="text-xs text-muted-foreground">{t("media_limits")} {process.env.NEXT_PUBLIC_MAX_FILE_SIZE_MB || "10"}MB</p>
+          <p className="text-xs text-muted-foreground">{t("media_limits_v2")} {process.env.NEXT_PUBLIC_MAX_FILE_SIZE_MB || "10"}MB</p>
         </div>
 
         {isUploading ? (
@@ -351,7 +379,7 @@ export default function AdminMedia() {
         ) : (
           <label className={cn(BUTTON_M_SIZE, "inline-flex items-center bg-secondary border border-border rounded-lg font-medium text-subtle-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer mt-2")}>
             {t("select_files")}
-            <input type="file" multiple className="hidden" accept="image/*" onChange={(event) => {
+            <input type="file" multiple className="hidden" accept="image/jpeg,image/png" onChange={(event) => {
               if (event.target.files) {
                 handleFiles(event.target.files);
               }
@@ -396,7 +424,10 @@ export default function AdminMedia() {
                         )}
                       </button>
                     ) : (
-                      <span className="truncate text-destructive block">{issue.fileName}</span>
+                      <span className="block break-words text-destructive">
+                        {issue.fileName}
+                        {issue.reasonKey && <> — {t(issue.reasonKey)}</>}
+                      </span>
                     )}
                   </li>
                 ))}

@@ -324,9 +324,10 @@ export const api = createApi({
        },
        providesTags: ["Media"],
      }),
+     // v2 takes the two copies prepared in the browser. The address is absolute because the base URL is /api/v1.
      uploadMedia: builder.mutation<{ data: Media }, FormData>({
        query: (formData) => ({
-         url: "/media",
+         url: `${window.location.origin}/api/v2/media`,
          method: "POST",
          body: formData,
        }),

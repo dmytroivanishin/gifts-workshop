@@ -8,7 +8,7 @@ import { adminContext } from "../../api/helpers/auth";
 // intercepted, so the failure is forced rather than hoped for.
 
 const uploadRequest = (page: Page) =>
-  page.route("**/api/v1/media", async (route) => {
+  page.route("**/api/v2/media", async (route) => {
     if (route.request().method() === "POST") {
       await uploadHandler(route);
     } else {
@@ -35,7 +35,7 @@ test.describe("admin media: upload failure messages and leaving during a batch",
   test.beforeEach(async ({ page }) => {
     savedIds = [];
     page.on("response", (res) => {
-      if (res.url().includes("/api/v1/media") && res.request().method() === "POST" && res.ok()) {
+      if (res.url().includes("/api/v2/media") && res.request().method() === "POST" && res.ok()) {
         savedIds.push(res.json().then((body) => body.data.id as string));
       }
     });
