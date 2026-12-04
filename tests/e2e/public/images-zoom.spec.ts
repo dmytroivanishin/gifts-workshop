@@ -72,7 +72,8 @@ test.describe("sharp pictures on the home cards and zoom in the fullscreen viewe
   });
 
   test("an ordinary screen with small cards stays on the thumbnail", async ({ browser }) => {
-    const page = await openPage(browser, 1100, 1);
+    // The narrowest phone layout at 1x: the card (272px) is smaller than the thumbnail of any configured size.
+    const page = await openPage(browser, 320, 1);
     await page.goto("/ru");
     await expect(sharpLayer(page)).toHaveCSS("opacity", "1");
     expect(await loadedFile(page)).toBe("thumb.jpg");

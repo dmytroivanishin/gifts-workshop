@@ -146,6 +146,25 @@ Owner's 7 points, run **one at a time, stopping after each** (report, then the n
 **Confirmed 2026-11-09:** public GET limit = 120 per minute per address (`Retry-After`, in memory, single instance); step order = Claude's own (security, refactor, design, edge-case tests, manual flows, load test), the owner left the order to Claude to minimise rework. Step 1 done, step 2 (security) done in code 2026-11-09 (see Done, CP-64 step 2), step 3 (refactor) done 2026-11-09 (see Done), step 4 (design and layout audits) done 2026-11-09 (see Done, CP-64 step 4), step 5 (edge-case tests) done 2026-11-09 (see Done, CP-64 step 5), awaiting the owner's go for step 6 and for fixing E1–E6.
 
 
+### CP-76 · Upload v2: images prepared in the browser (added 2026-12-04, approved)
+- **Stage 1 (server) done 2026-12-04 on `feat/upload-v2`, not committed:** `POST /api/v2/media`, proxy auth and upload limit cover v2, size variables renamed to `NEXT_PUBLIC_MEDIA_*_MAX_PX`, 4 new error codes (seed + migration `1796500000000_upload_v2_texts`). Verified: tsc, unit 430, media API 38 (1 opt-in skipped), migration on an empty database, a live refusal with its log line. The server reads only the JPG header and end marker, it does not decode. Next: stage 2 (admin page), on the owner's yes.
+- **Added by the owner 2026-12-04, for stage 2:** thumbnail sharpening must be adjustable, default as in sharp today (`THUMBNAIL_SHARPEN_SIGMA = 0.5`; "5" read as 0.5), one setting for v1 and the browser. When everything is ready: start the app and open it in the browser so the owner can try it.
+- **Stage 2 (browser + admin page) done 2026-12-04, not committed:** the page prepares JPG/PNG itself (own Lanczos resize and sharpening, matching sharp: thumbnail edge strength 98-101% of v1) and uploads to v2; sharpening is `NEXT_PUBLIC_MEDIA_THUMBNAIL_SHARPEN` (default 0.5, 0 = off); refusals show the reason in the panel and toast. Verified: unit 443, media API 38, media e2e 24, build, 390 px in Chromium. Not verified: Safari, Firefox, a real phone (time there unknown; about 2 s for 12 MP on this computer). Open: refusals found in the browser do not reach the server log. Next: stage 3 (memory measurement), then start the app and open it for the owner.
+- **Before deploying 1.5.0 nothing has to be set:** unset `NEXT_PUBLIC_MEDIA_*` variables give 1200 / 500 / 0.5 (the old `MEDIA_*` GitHub variables are ignored and can be deleted).
+- Browser makes preview (long side 1200) and thumbnail (long side 500) from JPG or PNG; output JPG. New `POST /api/v2/media`; `v1` stays unchanged. No streaming (owner, to keep it simple). Sizes come to the UI from the server settings.
+- Duplicate hash: sha256 of the original file, computed in the browser (same value as today, old rows still match).
+- Must keep every v1 guarantee: client disconnect / slow network cleanup, files and row both or neither, duplicate race, size and pixel limits, auth, rate limit, clear winston logs, all admin-page behaviour.
+- Errors from the browser step and from the server look the same (same `{code, message, details}` shape, same codes, same texts, each with its reason); no wording about the browser.
+- Without streaming the two small files pass through memory before reaching the disk (accepted).
+- Order: server + tests, browser + admin page, memory measurement + visual comparison, release (`1.5.0`) only on the owner's yes.
+- **Stage 3 (memory) done 2026-12-04**, local, 1.4.4 limits, one core, 30 photos + 100 s pause + 30, one at a time, 12 MP / 4.7 MB originals, 2 runs, MB (`docker stats` figure): v1 peak 157-190, end 115-158, about 0.3 s per photo on the server; v2 peak 90-104, end 88-89, about 0.04 s. No swap, no restarts, 60/60 saved. Next: stage 4 (docs, commit, release) on the owner's yes.
+
+### CP-77 · Sharp home cards and zoom in the fullscreen viewer (added 2026-12-04)
+- 2026-12-04: the owner asked to release it together with CP-76 as `1.5.0`. After the deploy the owner checks: pinch zoom and card sharpness on a real phone, one real photo upload, `docker stats --no-stream`.
+- Branch `feat/public-images` from `main`, folder `../portfolio-public-images` (separate from CP-76 on the owner's request). Release after CP-76 (`1.6.0`).
+- Home cards only: thumbnail first, a `srcset` layer over it (browser picks thumbnail or 1200 copy). Fullscreen viewer (site and admin): pinch, double tap, drag, wheel; preview stays 1200 (owner accepts no extra detail). Admin pages and the post page are not changed.
+- Verified 2026-12-04: tsc, unit 417, build, new e2e 5/5, public + media + mobile e2e 55/55, editor crop/drag + category reorder 3/3, cropped card layers coincide at 390 and 1280. Added on the owner's remark: the home card shows the placeholder (not `No Image` text or a broken-picture icon) for a post without media or with unreachable files; public e2e rerun 22/22. **Not verified: real fingers on a phone, Safari, Firefox.**
+
 ## Deferred (decided later)
 
 ### CP-59 · Open tails after CP-58: comment cascade check, broken e2e specs, flaky test, leaks, manual page sweep (added 2026-11-08, return to this)

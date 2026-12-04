@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { sharpCardSource } from "@/utils/cardImage";
+
+// The expected widths below are for a 500px thumbnail; the test environment configures another size.
+vi.mock("@/utils/mediaSizes", () => ({ THUMBNAIL_MAX_PX: 500 }));
 
 const media = (width: number, height: number) => ({ thumbnailUrl: "/t.jpg", originalUrl: "/p.jpg", width, height });
 

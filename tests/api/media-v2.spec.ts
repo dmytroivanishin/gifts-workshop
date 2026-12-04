@@ -71,9 +71,13 @@ test.describe("media v2 (prepared in the browser)", () => {
     await anon.dispose();
   });
 
-  const count = async (): Promise<number> => (await expectSuccess<unknown[]>(await admin.get("/api/v1/media"))).data.length;
   const remove = async (id: string): Promise<void> => {
     await expectSuccess(await admin.delete(`/api/v1/media/${id}`));
+  };
+  // Counting all media would race with the other spec files. A refused or abandoned request that had still
+  // stored a row would hold this hash, and the same photo would now answer DUPLICATE_MEDIA.
+  const expectNothingStored = async (parts: Required<Parts>): Promise<void> => {
+    await remove((await expectSuccess<MediaRow>(await send(admin, parts))).data.id);
   };
 
   test("stores both copies byte for byte, with the size of the preview", async () => {
@@ -105,7 +109,6 @@ test.describe("media v2 (prepared in the browser)", () => {
   });
 
   test("every bad input is refused with its code and stores nothing", async () => {
-    const before = await count();
     const good = await goodParts();
     const png = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#000" } }).png().toBuffer();
     const cases: Array<[Parts, number, string]> = [
@@ -125,7 +128,7 @@ test.describe("media v2 (prepared in the browser)", () => {
       await expectError(await send(refused, parts), status, code);
     }
     await expectError(await refused.post("/api/v2/media", { data: {} }), 400, "VALIDATION_ERROR");
-    expect(await count()).toBe(before);
+    await expectNothingStored(good);
   });
 
   test("needs an admin", async () => {
@@ -133,9 +136,10 @@ test.describe("media v2 (prepared in the browser)", () => {
   });
 
   test("a client that disconnects mid-upload leaves no row behind", async () => {
-    const before = await count();
+    const parts = await goodParts();
     const boundary = `----abort${crypto.randomUUID()}`;
     const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="contentHash"\r\n\r\n${parts.contentHash}\r\n`),
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="preview"; filename="preview.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`),
       await jpeg(600, 800),
       Buffer.from(`\r\n--${boundary}--\r\n`),
@@ -164,6 +168,6 @@ test.describe("media v2 (prepared in the browser)", () => {
       }, 300);
     });
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(await count()).toBe(before);
+    await expectNothingStored(parts);
   });
 });

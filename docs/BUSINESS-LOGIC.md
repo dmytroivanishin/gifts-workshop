@@ -30,6 +30,9 @@ The home page shows a grid of published items. Above the grid:
 - The grid loads more items automatically as you scroll down (infinite scroll), rather
   than paged navigation.
 
+A card first shows the small copy of a photo; on a screen that needs more detail the large
+copy is loaded over it. A photo that is missing or fails to load shows a placeholder picture.
+
 Each catalog card shows the item's cover photo, title, a short description, its
 category (clicking the category badge on a card jumps straight to that filter), and a
 heart button to like/unlike it. If an item has more than one photo, hovering the card
@@ -43,7 +46,9 @@ description, category badge, stock status, and any tags it has (each tag is a li
 contact links (social media, messaging apps, etc. — configured once for the whole site,
 not per item) for reaching out about that item. Clicking any gallery photo opens a
 fullscreen viewer you can navigate with the on-screen arrows, the keyboard arrow keys,
-swipe gestures, or the Escape key to close it.
+swipe gestures, or the Escape key to close it. The photo there can be enlarged: pinch or
+double tap on a phone, mouse wheel or double click on a computer, then drag to move around.
+While it is enlarged a swipe moves the photo instead of switching to the next one.
 
 ### Comments
 
@@ -173,7 +178,9 @@ A central library of every uploaded photo, independent of which items use them. 
 are added by dragging them onto the drop zone or picking them from a file browser,
 **many at once** — uploaded one by one with a progress indicator, and if some files in a
 batch fail (wrong format, too large, etc.) the rest still go through, with the failed
-filenames listed separately so nothing silently disappears. Only JPEG/PNG images are
+filenames listed separately, with the reason, so nothing silently disappears. The two stored
+copies (large and thumbnail, both JPEG) are made in the browser before sending, so the server
+never receives the original photo. Only JPEG/PNG images are
 accepted, and there's a size limit per file and a limit on how many files can be
 selected in one batch. Deleting a photo is blocked while it's still in use as an item's
 cover or gallery image elsewhere — it has to be detached from every item first.

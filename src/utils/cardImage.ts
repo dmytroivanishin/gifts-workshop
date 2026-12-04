@@ -1,5 +1,5 @@
 // What the browser needs to choose between the thumbnail and the large copy on a home page card.
-const THUMBNAIL_MAX_PX = Number(process.env.NEXT_PUBLIC_MEDIA_THUMBNAIL_MAX_PX) || 500;
+import { THUMBNAIL_MAX_PX } from "@/utils/mediaSizes";
 
 // Card width at each layout step of the home grid (container, padding and gaps of HomeClient).
 const CARD_WIDTHS: ReadonlyArray<readonly [string, string]> = [
