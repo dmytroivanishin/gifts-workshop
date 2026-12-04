@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
+import { SharpImageLayer } from "@/components/features/SharpImageLayer";
+import { sharpCardSource } from "@/utils/cardImage";
 import { Heart, ChevronRight, ChevronLeft } from "lucide-react";
 import { InStockRibbon } from "@/components/features/InStockRibbon";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/utils/cn";
-import { MEDIA_PLACEHOLDER_DATA_URL, handleImageLoadError } from "@/utils/mediaPlaceholder";
+import { MEDIA_PLACEHOLDER_DATA_URL, handleImageLoadError, replaceBrokenImage } from "@/utils/mediaPlaceholder";
 import { PopulatedPost } from "@/types";
 import Link from "next/link";
 import { useTranslation } from "@/i18n";
@@ -110,22 +112,32 @@ export function PostCard({ post, className, onLikeToggle, onCategorySelect }: Po
                 const isPortrait = mediaFile?.orientation === "Portrait" || (mediaFile?.height && mediaFile?.width && mediaFile.height > mediaFile.width);
                 const isLandscape = mediaFile?.orientation === "Landscape" || (mediaFile?.height && mediaFile?.width && mediaFile.width > mediaFile.height);
 
+                const imageStyle: CSSProperties = {
+                  left: position ? `calc(50% + ${position.x / 3}%)` : "50%",
+                  top: position ? `calc(50% + ${position.y / 3}%)` : "50%",
+                  width: isPortrait ? "100%" : (isLandscape ? "auto" : "100%"),
+                  height: isLandscape ? "100%" : (isPortrait ? "auto" : "100%"),
+                  minWidth: isPortrait ? "100%" : "auto",
+                  minHeight: isLandscape ? "100%" : "auto",
+                  maxWidth: "none",
+                  maxHeight: "none",
+                  touchAction: "pan-y",
+                  transformOrigin: "center center",
+                  transform: position
+                    ? `translate(-50%, -50%) scale(${position.zoom})`
+                    : 'translate(-50%, -50%) scale(1)'
+                };
+                const sharpSource = mediaFile ? sharpCardSource(mediaFile, position?.zoom) : undefined;
+
                 return (
-                  <motion.img
+                  <motion.div
                     key={currentImageIndex}
-                    // thumbnailUrl and originalUrl are always set together (the upload pipeline and
-                    // MediaService.saveMedia's external-URL path both back-fill one from the other),
-                    // so a missing thumbnailUrl means there's no real originalUrl to fall back to
-                    // either — straight to the themed placeholder.
-                    src={mediaFile?.thumbnailUrl || MEDIA_PLACEHOLDER_DATA_URL}
-                    onError={handleImageLoadError}
-                    alt={loc(post.title)}
-                    // No `drag` here on purpose: this image already has its own manually-computed
-                    // `style.transform` (pan/zoom position below), and framer-motion's drag system
-                    // also drives `transform` to move the element — the two fought each other,
-                    // producing a diagonal slide instead of a clean crossfade. `onPanEnd` detects
-                    // the swipe gesture without framer touching the element's transform at all, so
-                    // the only visible transition stays the existing opacity crossfade below.
+                    className="absolute inset-0"
+                    style={{ touchAction: "pan-y" }}
+                    // No `drag` here on purpose: the images have their own manually-computed
+                    // `style.transform` (pan/zoom position above). `onPanEnd` detects the swipe gesture
+                    // without framer touching any transform, so the only visible transition stays the
+                    // opacity crossfade below.
                     onPanEnd={(_e, info) => {
                       if (totalImages > 1 && Math.abs(info.offset.x) > 50 && Math.abs(info.offset.x) > Math.abs(info.offset.y)) {
                         wasDraggedRef.current = true;
@@ -140,33 +152,39 @@ export function PostCard({ post, className, onLikeToggle, onCategorySelect }: Po
                         wasDraggedRef.current = false;
                       }
                     }}
-                    className="absolute transition-transform duration-700 ease-out group-hover:scale-103"
-                    style={{
-                      left: position ? `calc(50% + ${position.x / 3}%)` : "50%",
-                      top: position ? `calc(50% + ${position.y / 3}%)` : "50%",
-                      width: isPortrait ? "100%" : (isLandscape ? "auto" : "100%"),
-                      height: isLandscape ? "100%" : (isPortrait ? "auto" : "100%"),
-                      minWidth: isPortrait ? "100%" : "auto",
-                      minHeight: isLandscape ? "100%" : "auto",
-                      maxWidth: "none",
-                      maxHeight: "none",
-                      touchAction: "pan-y",
-                      transformOrigin: "center center",
-                      transform: position
-                        ? `translate(-50%, -50%) scale(${position.zoom})`
-                        : 'translate(-50%, -50%) scale(1)'
-                    }}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.3 }}
-                  />
+                  >
+                    <img
+                      ref={replaceBrokenImage}
+                      // thumbnailUrl and originalUrl are always set together (the upload pipeline and
+                      // MediaService.saveMedia's external-URL path both back-fill one from the other),
+                      // so a missing thumbnailUrl means there's no real originalUrl to fall back to
+                      // either — straight to the themed placeholder.
+                      src={mediaFile?.thumbnailUrl || MEDIA_PLACEHOLDER_DATA_URL}
+                      onError={handleImageLoadError}
+                      alt={loc(post.title)}
+                      draggable={false}
+                      className="absolute transition-transform duration-700 ease-out group-hover:scale-103"
+                      style={imageStyle}
+                    />
+                    {mediaFile && sharpSource && (
+                      <SharpImageLayer
+                        key={mediaFile.id}
+                        source={sharpSource}
+                        width={mediaFile.width}
+                        height={mediaFile.height}
+                        className="absolute transition-[transform,translate,scale,rotate,opacity] duration-700 ease-out group-hover:scale-103"
+                        style={imageStyle}
+                      />
+                    )}
+                  </motion.div>
                 );
               })()
             ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-                No Image
-              </div>
+              <img src={MEDIA_PLACEHOLDER_DATA_URL} alt={loc(post.title)} className="absolute inset-0 h-full w-full object-cover" />
             )}
           </AnimatePresence>
 

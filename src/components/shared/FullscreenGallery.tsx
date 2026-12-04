@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useZoomGestures } from "@/hooks/useZoomGestures";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { handleImageLoadError } from "@/utils/mediaPlaceholder";
 import { useTranslation } from "@/i18n";
+
+const noop = (): void => {};
 
 interface FullscreenGalleryProps {
   images: string[];
@@ -21,11 +24,31 @@ export function FullscreenGallery({
 }: FullscreenGalleryProps) {
   const { t } = useTranslation();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const resetRef = useRef<() => void>(noop);
+
+  // Every other picture starts unzoomed.
+  const showOther = useCallback((step: 1 | -1) => {
+    setCurrentIndex((prev) => (prev + step + images.length) % images.length);
+    resetRef.current();
+  }, [images.length]);
+  const goToNext = useCallback(() => showOther(1), [showOther]);
+  const goToPrev = useCallback(() => showOther(-1), [showOther]);
+
+  const { zoom, swipeOffset, isTouching, reset, viewRef, imageRef, handlers } = useZoomGestures({
+    isActive: isOpen,
+    onSwipeNext: images.length > 1 ? goToNext : noop,
+    onSwipePrevious: images.length > 1 ? goToPrev : noop,
+    onBackdropClick: onClose,
+  });
+  useEffect(() => {
+    resetRef.current = reset;
+  }, [reset]);
 
   // Sync state when opened with a specific image
   useEffect(() => {
     if (isOpen) {
       setCurrentIndex(initialIndex);
+      reset();
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "";
@@ -33,15 +56,7 @@ export function FullscreenGallery({
     return () => {
       document.body.style.overflow = "";
     };
-  }, [isOpen, initialIndex]);
-
-  const goToNext = useCallback(() => {
-    setCurrentIndex((prev) => (prev + 1) % images.length);
-  }, [images.length]);
-
-  const goToPrev = useCallback(() => {
-    setCurrentIndex((prev) => (prev - 1 + images.length) % images.length);
-  }, [images.length]);
+  }, [isOpen, initialIndex, reset]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -100,32 +115,34 @@ export function FullscreenGallery({
         </>
       )}
 
-      {/* Image Container */}
-      <div 
-        className="w-full h-full flex items-center justify-center p-4 md:p-12 cursor-pointer"
-        onClick={onClose}
+      {/* Image Container: all gestures are read here, so the browser must not take them (touch-none) */}
+      <div
+        ref={viewRef}
+        className="w-full h-full flex items-center justify-center overflow-hidden p-4 md:p-12 touch-none cursor-pointer"
+        {...handlers}
       >
         <AnimatePresence mode="wait">
-          <motion.img
+          <motion.div
             key={currentIndex}
-            src={images[currentIndex]}
-            alt={`Gallery image ${currentIndex + 1}`}
+            className="flex h-full w-full items-center justify-center"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="max-w-full max-h-full object-contain select-none shadow-2xl cursor-default rounded-2xl"
-            onClick={(event) => event.stopPropagation()}
-            onError={handleImageLoadError}
-            drag="x"
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.2}
-            onDragEnd={(event, { offset }) => {
-              const swipe = offset.x;
-              if (swipe < -50) goToNext();
-              else if (swipe > 50) goToPrev();
-            }}
-          />
+          >
+            <img
+              ref={imageRef}
+              src={images[currentIndex]}
+              alt={`Gallery image ${currentIndex + 1}`}
+              draggable={false}
+              className={`max-w-full max-h-full object-contain select-none shadow-2xl rounded-2xl ${zoom.scale > 1 ? "cursor-grab" : "cursor-default"}`}
+              style={{
+                transform: `translate(${zoom.x + swipeOffset}px, ${zoom.y}px) scale(${zoom.scale})`,
+                transition: isTouching ? "none" : "transform 0.2s ease-out",
+              }}
+              onError={handleImageLoadError}
+            />
+          </motion.div>
         </AnimatePresence>
       </div>
       

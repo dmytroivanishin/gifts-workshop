@@ -28,3 +28,10 @@ export function handleImageLoadError(event: SyntheticEvent<HTMLImageElement>): v
   image.onerror = null;
   image.src = MEDIA_PLACEHOLDER_DATA_URL;
 }
+
+// A server-rendered picture can fail before React listens for the error event, which is then never
+// repeated. Meant as a ref: it catches that case when the element is attached.
+export function replaceBrokenImage(image: HTMLImageElement | null): void {
+  if (!image || image.src.startsWith("data:")) return;
+  if (image.complete && image.naturalWidth === 0) image.src = MEDIA_PLACEHOLDER_DATA_URL;
+}
