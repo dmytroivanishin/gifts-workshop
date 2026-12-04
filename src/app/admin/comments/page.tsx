@@ -78,7 +78,8 @@ export default function AdminComments() {
         observer.unobserve(currentLoader);
       }
     };
-  }, [hasMore, isFetching, isLoading]);
+    // The loader appears one render after the response, once the rows are in: the length re-attaches the observer.
+  }, [hasMore, isFetching, isLoading, comments.length]);
 
   useEffect(() => {
     setPage(1);

@@ -113,7 +113,8 @@ export default function AdminDashboard() {
         observer.unobserve(currentLoader);
       }
     };
-  }, [hasMore, isFetching, isLoading]);
+    // The loader appears one render after the response, once the rows are in: the length re-attaches the observer.
+  }, [hasMore, isFetching, isLoading, posts.length]);
 
   // The selection only ever covers rows that are on screen: ids of posts that are gone (deleted, or
   // dropped by a new search) are ignored, so a bulk delete can never touch a row the user cannot see.
