@@ -72,6 +72,9 @@ async function sha256Hex(file: File): Promise<string | null> {
   }
 }
 
+// A media card's three buttons, M height: on a phone they share the row equally; from sm up each is a square.
+const CARD_BUTTON_SIZE = "min-w-0 flex-1 px-0 sm:w-8 sm:flex-none";
+
 export default function AdminMedia() {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -89,6 +92,8 @@ export default function AdminMedia() {
   const [search, setSearch] = useState("");
   const [rawSelectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  // Set while the confirmation is about one card's trash button.
+  const [cardDeleteId, setCardDeleteId] = useState<string | null>(null);
   // Index (in the list as currently shown) of the image open in the full-size viewer.
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const clipboard = useMediaClipboard();
@@ -144,18 +149,25 @@ export default function AdminMedia() {
     }
   };
 
-  const handleConfirmBulkDelete = async () => {
-    const ids = Array.from(selectedIds);
+  // One delete path for a card's trash button and for the toolbar's selection.
+  const handleConfirmDelete = async () => {
+    const isFromCard = cardDeleteId !== null;
+    const ids = isFromCard ? [cardDeleteId] : Array.from(selectedIds);
+    const closeDialog = (): void => {
+      setIsBulkDeleteOpen(false);
+      setCardDeleteId(null);
+    };
     try {
       const result = await bulkDeleteMedia(ids).unwrap();
       const { deleted, blocked } = result.data;
-      setIsBulkDeleteOpen(false);
-      setSelectedIds(new Set());
+      closeDialog();
+      // Deleting one card leaves the selection of the others as it was.
+      if (!isFromCard) setSelectedIds(new Set());
       // Deleted media can no longer be pasted anywhere: drop it from the buffer too.
       clipboard.remove(deleted);
 
       if (ids.length === 1 && blocked.length === 1) {
-        // The trash button is the only way to delete one image too, so say it about that image.
+        // Say it about that one image.
         dispatch(addNotification({ type: 'error', messageKey: 'MEDIA_IN_USE' }));
       } else if (blocked.length > 0) {
         dispatch(addNotification({
@@ -164,13 +176,13 @@ export default function AdminMedia() {
           details: `Deleted ${deleted.length} of ${ids.length}; ${blocked.length} skipped because they're used in a post.`,
         }));
       } else {
-        dispatch(addNotification({ type: 'success', messageKey: 'media_bulk_deleted' }));
+        dispatch(addNotification({ type: 'success', messageKey: isFromCard ? 'media_deleted' : 'media_bulk_deleted' }));
       }
     } catch (error: unknown) {
       // No dispatch(addNotification(...)) here: notificationMiddleware.ts already toasts every
       // rejected RTK Query mutation app-wide.
-      setIsBulkDeleteOpen(false);
-      console.error("Failed to bulk-delete media", error);
+      closeDialog();
+      console.error("Failed to delete media", error);
     }
   };
 
@@ -514,7 +526,7 @@ export default function AdminMedia() {
           <Loader2 className="animate-spin mr-2" size={16} /> {t("loading_media")}
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
           {media.map((item, index) => {
             const isSelected = selectedIds.has(item.id);
             return (
@@ -577,7 +589,19 @@ export default function AdminMedia() {
                   <div className="text-[10px] text-muted-foreground mt-0.5">{item.size}</div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-test-id={`media-delete-${item.id}`}
+                    title={t("delete")}
+                    aria-label={t("delete")}
+                    disabled={rotatingIds.has(item.id)}
+                    onClick={() => setCardDeleteId(item.id)}
+                    className={cn(BUTTON_M_SIZE, CARD_BUTTON_SIZE, "rounded-lg border border-destructive/20 hover:border-destructive bg-destructive/5 hover:bg-destructive text-destructive hover:text-white transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-default")}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                  <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border sm:ml-auto" />
                   {(["left", "right"] as const).map((direction) => {
                     const Icon = direction === "left" ? RotateCcw : RotateCw;
                     return (
@@ -589,7 +613,7 @@ export default function AdminMedia() {
                         aria-label={t(`rotate_${direction}`)}
                         disabled={rotatingIds.has(item.id)}
                         onClick={() => handleRotate(item.id, direction)}
-                        className={cn(BUTTON_M_SIZE, "w-full rounded-lg border border-border bg-card text-subtle-foreground hover:text-foreground hover:bg-muted transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-default")}
+                        className={cn(BUTTON_M_SIZE, CARD_BUTTON_SIZE, "rounded-lg border border-border bg-card text-subtle-foreground hover:text-foreground hover:bg-muted transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-default")}
                       >
                         <Icon size={14} />
                       </button>
@@ -626,13 +650,20 @@ export default function AdminMedia() {
       />
 
       <ConfirmModal
-        isOpen={isBulkDeleteOpen}
+        isOpen={isBulkDeleteOpen || cardDeleteId !== null}
         title={t("media_library")}
-        message={`${t("items_selected")} ${selectedIds.size}. ${t("confirm_bulk_delete_media")}`}
-        confirmText={t("delete_selected")}
+        message={
+          cardDeleteId !== null
+            ? t("delete_confirm_media")
+            : `${t("items_selected")} ${selectedIds.size}. ${t("confirm_bulk_delete_media")}`
+        }
+        confirmText={cardDeleteId !== null ? t("delete") : t("delete_selected")}
         cancelText={t("cancel") || "Cancel"}
-        onConfirm={handleConfirmBulkDelete}
-        onClose={() => setIsBulkDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
+        onClose={() => {
+          setIsBulkDeleteOpen(false);
+          setCardDeleteId(null);
+        }}
         isLoading={isBulkDeleting}
       />
     </div>

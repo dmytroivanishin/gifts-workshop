@@ -181,7 +181,8 @@ batch fail (wrong format, too large, etc.) the rest still go through, with the f
 filenames listed separately, with the reason, so nothing silently disappears. The two stored
 copies (large and thumbnail, both JPEG) are made in the browser before sending, so the server
 never receives the original photo. Only JPEG/PNG images are
-accepted, and there's a size limit per file and a limit on how many files can be
+accepted. Each card has a trash button (asks first, deletes only that photo) and two
+rotate buttons. There's a size limit per file and a limit on how many files can be
 selected in one batch. Deleting a photo is blocked while it's still in use as an item's
 cover or gallery image elsewhere — it has to be detached from every item first.
 

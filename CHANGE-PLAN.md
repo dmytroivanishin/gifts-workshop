@@ -166,6 +166,9 @@ Owner's 7 points, run **one at a time, stopping after each** (report, then the n
 - Home cards only: thumbnail first, a `srcset` layer over it (browser picks thumbnail or 1200 copy). Fullscreen viewer (site and admin): pinch, double tap, drag, wheel; preview stays 1200 (owner accepts no extra detail). Admin pages and the post page are not changed.
 - Verified 2026-12-04: tsc, unit 417, build, new e2e 5/5, public + media + mobile e2e 55/55, editor crop/drag + category reorder 3/3, cropped card layers coincide at 390 and 1280. Added on the owner's remark: the home card shows the placeholder (not `No Image` text or a broken-picture icon) for a post without media or with unreachable files; public e2e rerun 22/22. **Not verified: real fingers on a phone, Safari, Firefox.**
 
+### CP-78 · Trash button back on every media card (added and released as `1.5.1`, 2026-12-05)
+- Owner approved in the browser. Card row: trash | rotate left, rotate right; three equal buttons below 576 px, 32 px squares from 576 px; the grid shows 4 columns at 1024-1279 px (was 5). The card button deletes through the same bulk-delete path with one id. Verified: tsc, build, media + mobile + error + smoke e2e 53/53, widths 320-1280. The full suites were not rerun. **The deploy is the owner's.**
+
 ## Deferred (decided later)
 
 ### CP-59 · Open tails after CP-58: comment cascade check, broken e2e specs, flaky test, leaks, manual page sweep (added 2026-11-08, return to this)

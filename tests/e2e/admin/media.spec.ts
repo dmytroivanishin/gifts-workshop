@@ -304,6 +304,39 @@ test.describe("admin media: real file upload, failed-filename list, delete via t
     }
   });
 
+  test("a card's trash button deletes that image only and keeps the selection; an image in use stays", async ({ page }) => {
+    const admin = await adminContext(FILE_KEY);
+    const gone = await createMedia(admin, await tinyPng(), { filename: "e2e-media-trash.png" });
+    const selected = await createMedia(admin, await tinyPng(), { filename: "e2e-media-keep.png" });
+    const used = await createMedia(admin, await tinyPng(), { filename: "e2e-media-used.png" });
+    const created = await admin.post("/api/v1/posts", {
+      data: { status: "Draft", title: { ru: "E2E Media Trash", en: "E2E Media Trash" }, posterId: used.id, media: [{ order: 1, mediaId: used.id }] },
+    });
+    expect(created.ok()).toBe(true);
+    const post = (await created.json()).data as { id: string };
+
+    try {
+      await page.goto("/admin/media");
+      await page.getByTestId(`media-select-${selected.id}`).click();
+
+      await page.getByTestId(`media-delete-${gone.id}`).click();
+      await page.getByTestId("confirm-modal-confirm").click();
+      await expect(page.getByTestId(`media-card-${gone.id}`)).toHaveCount(0);
+      await expect(page.getByTestId(`media-select-${selected.id}`).locator("input")).toBeChecked();
+      await expect(page.getByTestId("bulk-action-bar")).toBeVisible();
+
+      await page.getByTestId(`media-delete-${used.id}`).click();
+      await page.getByTestId("confirm-modal-confirm").click();
+      await expect(page.getByText("MEDIA_IN_USE")).toBeVisible();
+      await expect(page.getByTestId(`media-card-${used.id}`)).toBeVisible();
+    } finally {
+      await admin.delete(`/api/v1/posts/${post.id}`);
+      await selected.cleanup();
+      await used.cleanup();
+      await admin.dispose();
+    }
+  });
+
   test("selecting more files than NEXT_PUBLIC_MAX_FILES_PER_UPLOAD rejects the whole batch up front", async ({
     page,
   }) => {
