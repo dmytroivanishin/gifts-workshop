@@ -160,6 +160,7 @@ Owner's 7 points, run **one at a time, stopping after each** (report, then the n
 - **Stage 3 (memory) done 2026-12-04**, local, 1.4.4 limits, one core, 30 photos + 100 s pause + 30, one at a time, 12 MP / 4.7 MB originals, 2 runs, MB (`docker stats` figure): v1 peak 157-190, end 115-158, about 0.3 s per photo on the server; v2 peak 90-104, end 88-89, about 0.04 s. No swap, no restarts, 60/60 saved. Next: stage 4 (docs, commit, release) on the owner's yes.
 
 ### CP-77 · Sharp home cards and zoom in the fullscreen viewer (added 2026-12-04)
+- **Released as `1.5.0` (CP-76 and CP-77) on 2026-12-04; the deploy is the owner's.** Verified on the joined code: tsc, unit 449, API 237 (1 opt-in skipped), e2e 125/125, build, upload-texts migration applied over a 1.4.4 database. The owner reports `JWT_SECRET` and the two size variables set in GitHub.
 - 2026-12-04: the owner asked to release it together with CP-76 as `1.5.0`. After the deploy the owner checks: pinch zoom and card sharpness on a real phone, one real photo upload, `docker stats --no-stream`.
 - Branch `feat/public-images` from `main`, folder `../portfolio-public-images` (separate from CP-76 on the owner's request). Release after CP-76 (`1.6.0`).
 - Home cards only: thumbnail first, a `srcset` layer over it (browser picks thumbnail or 1200 copy). Fullscreen viewer (site and admin): pinch, double tap, drag, wheel; preview stays 1200 (owner accepts no extra detail). Admin pages and the post page are not changed.
