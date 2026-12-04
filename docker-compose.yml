@@ -58,7 +58,8 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    mem_limit: 384m
+    # Half in RAM, the rest may go to swap: a growing database slows down instead of being killed.
+    mem_limit: 192m
     memswap_limit: 384m
     logging: *default-logging
     environment:
@@ -90,13 +91,18 @@ services:
     image: ${IMAGE_REPO}:${IMAGE_TAG}
     restart: unless-stopped
     env_file: config/.env
-    mem_limit: 768m
-    memswap_limit: 768m
+    # memswap_limit is RAM plus swap, so at most 300m of swap. Above the total the container is killed and restarted.
+    mem_limit: 400m
+    memswap_limit: 700m
     logging: *default-logging
     # Node heap capped below the container limit, so V8 gives up before the kernel kills the container.
     # sharp buffers live outside the heap, which is why the container limit itself is needed.
     environment:
       NODE_OPTIONS: --max-old-space-size=512
+      # glibc keeps freed image buffers to itself; these make it hand them back to the system sooner.
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_MMAP_THRESHOLD_: "131072"
+      MALLOC_TRIM_THRESHOLD_: "131072"
     volumes:
       # Mounted where the app looks for media: <cwd>/.docker/media (cwd is /app in the image).
       - ./media:/app/.docker/media
